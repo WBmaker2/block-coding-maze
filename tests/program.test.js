@@ -6,7 +6,10 @@ const {
   removeBlock,
   moveBlock,
   countBlocks,
-  findBlock
+  findBlock,
+  findLocation,
+  insertBlock,
+  updateRepeatCount
 } = require('../js/program.js');
 
 test('addBlock은 원본을 바꾸지 않고 블록을 추가한다', () => {
@@ -120,4 +123,220 @@ test('findBlock은 중첩된 블록을 찾는다', () => {
 
   assert.equal(findBlock(program, 'm2').id, 'm2');
   assert.equal(findBlock(program, 'nope'), null);
+});
+
+test('createBlock은 if 노드를 만든다', () => {
+  const ifBlock = createBlock('if');
+
+  assert.equal(ifBlock.type, 'if');
+  assert.deepEqual(ifBlock.children, []);
+  assert.deepEqual(ifBlock.elseChildren, []);
+  assert.match(ifBlock.id, /^i_/);
+});
+
+test('findLocation은 root, then, else 분기의 위치를 찾는다', () => {
+  const program = [
+    {
+      id: 'r1',
+      type: 'repeat',
+      count: 2,
+      children: [
+        { id: 'm1', type: 'move' },
+        {
+          id: 'i1',
+          type: 'if',
+          children: [{ id: 'm2', type: 'move' }],
+          elseChildren: [{ id: 't1', type: 'turnLeft' }]
+        }
+      ]
+    },
+    { id: 'm3', type: 'move' }
+  ];
+
+  assert.deepEqual(findLocation(program, 'm3'), { parentId: null, branch: 'root', index: 1 });
+  assert.deepEqual(findLocation(program, 'm1'), { parentId: 'r1', branch: 'then', index: 0 });
+  assert.deepEqual(findLocation(program, 'm2'), { parentId: 'i1', branch: 'then', index: 0 });
+  assert.deepEqual(findLocation(program, 't1'), { parentId: 'i1', branch: 'else', index: 0 });
+  assert.equal(findLocation(program, 'nope'), null);
+});
+
+test('insertBlock은 root 끝에 블록을 넣는다', () => {
+  const program = [createBlock('move')];
+  const block = createBlock('turnLeft');
+  const next = insertBlock(program, block, { parentId: null, branch: 'root', index: 1 });
+
+  assert.equal(next.length, 2);
+  assert.equal(next[1], block);
+});
+
+test('insertBlock은 repeat 자식 중간에 블록을 넣는다', () => {
+  const program = [
+    {
+      id: 'r1',
+      type: 'repeat',
+      count: 2,
+      children: [
+        { id: 'm1', type: 'move' },
+        { id: 'm2', type: 'move' }
+      ]
+    }
+  ];
+  const block = createBlock('turnRight');
+  const next = insertBlock(program, block, { parentId: 'r1', branch: 'then', index: 1 });
+
+  assert.deepEqual(next[0].children.map((node) => node.id), ['m1', block.id, 'm2']);
+});
+
+test('insertBlock은 if의 else 분기에 블록을 넣는다', () => {
+  const program = [
+    {
+      id: 'i1',
+      type: 'if',
+      children: [],
+      elseChildren: [{ id: 'm1', type: 'move' }]
+    }
+  ];
+  const block = createBlock('turnLeft');
+  const next = insertBlock(program, block, { parentId: 'i1', branch: 'else', index: 0 });
+
+  assert.deepEqual(next[0].elseChildren.map((node) => node.id), [block.id, 'm1']);
+});
+
+test('insertBlock은 원본 프로그램을 바꾸지 않는다', () => {
+  const program = [{ id: 'i1', type: 'if', children: [], elseChildren: [] }];
+  const next = insertBlock(program, createBlock('move'), {
+    parentId: 'i1',
+    branch: 'then',
+    index: 0
+  });
+
+  assert.equal(program[0].children.length, 0);
+  assert.equal(next[0].children.length, 1);
+  assert.notEqual(next[0], program[0]);
+});
+
+test('removeBlock은 if의 두 분기 안 블록도 삭제한다', () => {
+  const program = [
+    {
+      id: 'i1',
+      type: 'if',
+      children: [
+        { id: 'm1', type: 'move' },
+        { id: 'm2', type: 'move' }
+      ],
+      elseChildren: [{ id: 't1', type: 'turnLeft' }]
+    }
+  ];
+  const afterThen = removeBlock(program, 'm1');
+  const afterElse = removeBlock(program, 't1');
+
+  assert.deepEqual(afterThen[0].children.map((node) => node.id), ['m2']);
+  assert.deepEqual(afterThen[0].elseChildren.map((node) => node.id), ['t1']);
+  assert.deepEqual(afterElse[0].children.map((node) => node.id), ['m1', 'm2']);
+  assert.deepEqual(afterElse[0].elseChildren, []);
+  assert.equal(program[0].children.length, 2);
+  assert.equal(program[0].elseChildren.length, 1);
+});
+
+test('moveBlock은 같은 if 분기 안에서만 순서를 바꾼다', () => {
+  const program = [
+    {
+      id: 'i1',
+      type: 'if',
+      children: [
+        { id: 'm1', type: 'move' },
+        { id: 't1', type: 'turnLeft' }
+      ],
+      elseChildren: [
+        { id: 'm2', type: 'move' },
+        { id: 't2', type: 'turnRight' }
+      ]
+    }
+  ];
+  const thenMoved = moveBlock(program, 't1', -1);
+  const elseMoved = moveBlock(program, 'm2', 1);
+
+  assert.deepEqual(thenMoved[0].children.map((node) => node.id), ['t1', 'm1']);
+  assert.deepEqual(thenMoved[0].elseChildren.map((node) => node.id), ['m2', 't2']);
+  assert.deepEqual(elseMoved[0].children.map((node) => node.id), ['m1', 't1']);
+  assert.deepEqual(elseMoved[0].elseChildren.map((node) => node.id), ['t2', 'm2']);
+});
+
+test('moveBlock은 분기 경계를 넘어가지 않는다', () => {
+  const program = [
+    {
+      id: 'i1',
+      type: 'if',
+      children: [{ id: 'm1', type: 'move' }],
+      elseChildren: [{ id: 'm2', type: 'move' }]
+    }
+  ];
+  const next = moveBlock(program, 'm1', -1);
+
+  assert.deepEqual(next[0].children.map((node) => node.id), ['m1']);
+  assert.deepEqual(next[0].elseChildren.map((node) => node.id), ['m2']);
+});
+
+test('countBlocks는 if의 then과 else 자식을 모두 센다', () => {
+  const program = [
+    {
+      id: 'i1',
+      type: 'if',
+      children: [
+        { id: 'm1', type: 'move' },
+        { id: 'm2', type: 'move' }
+      ],
+      elseChildren: [{ id: 't1', type: 'turnLeft' }]
+    },
+    {
+      id: 'r1',
+      type: 'repeat',
+      count: 2,
+      children: [
+        { id: 'm3', type: 'move' },
+        { id: 'm4', type: 'move' }
+      ]
+    }
+  ];
+
+  assert.equal(countBlocks(program), 7);
+});
+
+test('updateRepeatCount는 0과 99 사이로 클램프하고 소수는 내린다', () => {
+  const program = [{ id: 'r1', type: 'repeat', count: 2, children: [] }];
+
+  assert.equal(updateRepeatCount(program, 'r1', -4)[0].count, 0);
+  assert.equal(updateRepeatCount(program, 'r1', 150)[0].count, 99);
+  assert.equal(updateRepeatCount(program, 'r1', 4.9)[0].count, 4);
+  assert.equal(program[0].count, 2);
+});
+
+test('updateRepeatCount는 중첩된 repeat도 갱신한다', () => {
+  const program = [
+    {
+      id: 'i1',
+      type: 'if',
+      children: [{ id: 'r1', type: 'repeat', count: 2, children: [] }],
+      elseChildren: [{ id: 'r2', type: 'repeat', count: 3, children: [] }]
+    }
+  ];
+
+  assert.equal(updateRepeatCount(program, 'r1', 5)[0].children[0].count, 5);
+  assert.equal(updateRepeatCount(program, 'r2', 8)[0].elseChildren[0].count, 8);
+  assert.equal(program[0].children[0].count, 2);
+  assert.equal(program[0].elseChildren[0].count, 3);
+});
+
+test('findBlock은 if 분기 안의 블록도 찾는다', () => {
+  const program = [
+    {
+      id: 'i1',
+      type: 'if',
+      children: [{ id: 'm1', type: 'move' }],
+      elseChildren: [{ id: 't1', type: 'turnLeft' }]
+    }
+  ];
+
+  assert.equal(findBlock(program, 'm1').id, 'm1');
+  assert.equal(findBlock(program, 't1').id, 't1');
 });

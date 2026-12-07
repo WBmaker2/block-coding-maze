@@ -1,5 +1,9 @@
 # 업데이트 내역
 
+## 2026-12-08
+
+- 프로그램 블록 모델을 확장했습니다. `if` 블록이 참일 때 목록(`children`)과 거짓일 때 목록(`elseChildren`)을 가질 수 있고, 블록이 어느 분기의 몇 번째에 있는지 찾기(`findLocation`), 원하는 위치에 끼워 넣기(`insertBlock`), 반복 횟수를 0~99로 조정하기(`updateRepeatCount`)를 지원합니다. 삭제·순서 이동·개수 세기도 `if`의 두 분기 안에서 동작합니다. `tests/program.test.js`로 21가지 경우를 확인했습니다.
+
 ## 2026-12-07
 
 - 블록 코딩 미로의 Phase 1 구현 계획 문서를 추가했습니다. (`docs/IMPLEMENTATION_PLAN.md`)

@@ -1,6 +1,8 @@
 (function (global) {
   'use strict';
 
+  const MAX_REPEAT_COUNT = 99;
+
   let nextIdValue = 0;
 
   function nextId(prefix = 'b') {
@@ -8,9 +10,18 @@
     return `${prefix}_${nextIdValue}`;
   }
 
-  function createBlock(type, id = nextId(type === 'repeat' ? 'r' : 'b')) {
+  function idPrefix(type) {
+    if (type === 'repeat') return 'r';
+    if (type === 'if') return 'i';
+    return 'b';
+  }
+
+  function createBlock(type, id = nextId(idPrefix(type))) {
     if (type === 'repeat') {
       return { id, type, count: 2, children: [] };
+    }
+    if (type === 'if') {
+      return { id, type, children: [], elseChildren: [] };
     }
     return { id, type };
   }
@@ -23,21 +34,86 @@
     return next;
   }
 
+  function branchChildren(node, branch) {
+    if (branch === 'else') return node.elseChildren || null;
+    return node.children || null;
+  }
+
+  function mapBranches(node, mapper) {
+    if (node.type === 'repeat') {
+      return { ...node, children: mapper(node.children || []) };
+    }
+    if (node.type === 'if') {
+      return {
+        ...node,
+        children: mapper(node.children || []),
+        elseChildren: mapper(node.elseChildren || [])
+      };
+    }
+    return node;
+  }
+
+  function locate(program, id, parentId, branch) {
+    for (let index = 0; index < program.length; index += 1) {
+      const node = program[index];
+      if (node.id === id) return { parentId, branch, index };
+      if (node.type === 'repeat') {
+        const found = locate(node.children || [], id, node.id, 'then');
+        if (found) return found;
+      } else if (node.type === 'if') {
+        const found = locate(node.children || [], id, node.id, 'then')
+          || locate(node.elseChildren || [], id, node.id, 'else');
+        if (found) return found;
+      }
+    }
+    return null;
+  }
+
+  function findLocation(program, id) {
+    return locate(program, id, null, 'root');
+  }
+
+  function insertBlock(program, block, target = {}) {
+    const parentId = target.parentId ?? null;
+    const branch = target.branch || 'root';
+    const index = target.index ?? 0;
+
+    if (parentId === null) {
+      const next = program.slice();
+      const at = Math.max(0, Math.min(index, next.length));
+      next.splice(at, 0, block);
+      return next;
+    }
+
+    return program.map((node) => {
+      if (node.id === parentId) {
+        const children = branchChildren(node, branch);
+        if (!children) return node;
+        const at = Math.max(0, Math.min(index, children.length));
+        const updated = children.slice();
+        updated.splice(at, 0, block);
+        return branch === 'else'
+          ? { ...node, elseChildren: updated }
+          : { ...node, children: updated };
+      }
+      return mapBranches(node, (children) => insertBlock(children, block, target));
+    });
+  }
+
   function removeBlock(program, id) {
     return program
       .filter((node) => node.id !== id)
-      .map((node) => node.type === 'repeat'
-        ? { ...node, children: removeBlock(node.children || [], id) }
-        : node);
+      .map((node) => mapBranches(node, (children) => removeBlock(children, id)));
   }
 
   function moveBlock(program, id, delta) {
     const index = program.findIndex((node) => node.id === id);
 
     if (index === -1) {
-      return program.map((node) => node.type === 'repeat'
-        ? { ...node, children: moveBlock(node.children || [], id, delta) }
-        : node);
+      return program.map((node) => mapBranches(
+        node,
+        (children) => moveBlock(children, id, delta)
+      ));
     }
 
     const target = index + delta;
@@ -56,6 +132,9 @@
       if (node.type === 'repeat') {
         return total + 1 + countBlocks(node.children || []);
       }
+      if (node.type === 'if') {
+        return total + 1 + countBlocks(node.children || []) + countBlocks(node.elseChildren || []);
+      }
       return total + 1;
     }, 0);
   }
@@ -66,9 +145,29 @@
       if (node.type === 'repeat') {
         const found = findBlock(node.children || [], id);
         if (found) return found;
+      } else if (node.type === 'if') {
+        const found = findBlock(node.children || [], id)
+          || findBlock(node.elseChildren || [], id);
+        if (found) return found;
       }
     }
     return null;
+  }
+
+  function clampRepeatCount(count) {
+    const value = Math.floor(Number(count));
+    if (!Number.isFinite(value)) return 0;
+    return Math.max(0, Math.min(MAX_REPEAT_COUNT, value));
+  }
+
+  function updateRepeatCount(program, id, count) {
+    const value = clampRepeatCount(count);
+    return program.map((node) => {
+      if (node.id === id && node.type === 'repeat') {
+        return { ...node, count: value };
+      }
+      return mapBranches(node, (children) => updateRepeatCount(children, id, count));
+    });
   }
 
   const api = {
@@ -78,7 +177,10 @@
     removeBlock,
     moveBlock,
     countBlocks,
-    findBlock
+    findBlock,
+    findLocation,
+    insertBlock,
+    updateRepeatCount
   };
 
   if (typeof module === 'object' && module.exports) module.exports = api;
