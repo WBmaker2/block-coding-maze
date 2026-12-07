@@ -80,7 +80,9 @@
             Math.min(Number(node.count) || 0, limit)
           );
           for (let i = 0; i < count && out.length < limit; i += 1) {
+            const before = out.length;
             visit(node.children || [], depth + 1);
+            if (out.length === before) break;
           }
         } else {
           out.push(node);

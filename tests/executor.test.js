@@ -206,3 +206,44 @@ test('충돌이 나면 즉시 실행을 멈춘다', () => {
 
   assert.equal(frames.at(-1).state.status, 'collision');
 });
+
+test('flatten은 출력이 없는 중첩 repeat에서 무한 반복하지 않는다', () => {
+  const program = [
+    {
+      id: 'r1',
+      type: 'repeat',
+      count: 1000,
+      children: [
+        {
+          id: 'r2',
+          type: 'repeat',
+          count: 1000,
+          children: [
+            {
+              id: 'r3',
+              type: 'repeat',
+              count: 1000,
+              children: [
+                {
+                  id: 'r4',
+                  type: 'repeat',
+                  count: 1000,
+                  children: [
+                    {
+                      id: 'r5',
+                      type: 'repeat',
+                      count: 1000,
+                      children: []
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ];
+
+  assert.equal(flatten(program).length, 0);
+});
