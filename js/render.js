@@ -14,7 +14,8 @@
     move: { label: '앞으로', icon: '↑', className: 'block-move' },
     turnLeft: { label: '왼쪽으로', icon: '↰', className: 'block-turn-left' },
     turnRight: { label: '오른쪽으로', icon: '↱', className: 'block-turn-right' },
-    repeat: { label: '반복', icon: '⟳', className: 'block-repeat' }
+    repeat: { label: '반복', icon: '⟳', className: 'block-repeat' },
+    if: { label: '만약', icon: '?', className: 'block-if' }
   };
 
   let announceTimer = null;
@@ -299,52 +300,175 @@
     updateSummary(root.querySelector('#mazeSummary'), level, state);
   }
 
+  function flattenRows(program) {
+    const rows = [];
+
+    function pushBranch(nodes, { depth, branch, branchLabel, parentId }) {
+      const list = nodes || [];
+
+      list.forEach((node, index) => {
+        const row = {
+          id: node.id,
+          type: node.type,
+          depth,
+          branch,
+          branchLabel,
+          index,
+          parentId
+        };
+        if (node.type === 'repeat') row.count = Number(node.count) || 0;
+        rows.push(row);
+
+        if (node.type === 'repeat') {
+          pushBranch(node.children, {
+            depth: depth + 1,
+            branch: 'then',
+            branchLabel: '반복',
+            parentId: node.id
+          });
+        } else if (node.type === 'if') {
+          rows.push({ type: 'label', branchLabel: '만약', depth: depth + 1 });
+          pushBranch(node.children, {
+            depth: depth + 1,
+            branch: 'then',
+            branchLabel: '만약',
+            parentId: node.id
+          });
+          rows.push({ type: 'label', branchLabel: '아니면', depth: depth + 1 });
+          pushBranch(node.elseChildren, {
+            depth: depth + 1,
+            branch: 'else',
+            branchLabel: '아니면',
+            parentId: node.id
+          });
+        }
+      });
+
+      rows.push({
+        type: 'slot',
+        parentId,
+        branch,
+        index: list.length,
+        depth
+      });
+    }
+
+    pushBranch(program, {
+      depth: 0,
+      branch: 'root',
+      branchLabel: null,
+      parentId: null
+    });
+
+    return rows;
+  }
+
   function renderProgram(listEl, program, options = {}) {
     if (!listEl) return;
 
     const {
       selectedId = null,
+      selectedSlot = null,
       activeId = null,
       failedId = null,
       editable = true
     } = options;
 
+    const rows = flattenRows(program);
+    const blockRows = rows.filter(
+      (row) => row.type !== 'label' && row.type !== 'slot'
+    );
+
     listEl.innerHTML = '';
+    listEl.hidden = false;
 
     const empty = document.getElementById('programEmpty');
     const count = document.getElementById('blockCount');
-    if (count) count.textContent = String(program.length);
-    if (empty) empty.hidden = program.length > 0;
-    listEl.hidden = program.length === 0;
+    if (count) count.textContent = String(blockRows.length);
+    if (empty) empty.hidden = blockRows.length > 0;
 
-    program.forEach((node, index) => {
-      const meta = blockMeta(node.type);
+    const branchSizes = new Map();
+    blockRows.forEach((row) => {
+      const key = `${row.parentId ?? ''}|${row.branch}`;
+      branchSizes.set(key, (branchSizes.get(key) || 0) + 1);
+    });
+
+    rows.forEach((row) => {
       const li = document.createElement('li');
+      li.style.setProperty('--depth', String(row.depth));
+
+      if (row.type === 'label') {
+        li.className = 'branch-label';
+        li.textContent = row.branchLabel;
+        listEl.append(li);
+        return;
+      }
+
+      if (row.type === 'slot') {
+        const selected = selectedSlot
+          && (selectedSlot.parentId || null) === row.parentId
+          && (selectedSlot.branch || 'root') === row.branch
+          && Number(selectedSlot.index) === row.index;
+
+        li.className = 'program-slot';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'slot-btn';
+        button.dataset.action = 'select-slot';
+        button.dataset.parent = row.parentId ?? '';
+        button.dataset.branch = row.branch;
+        button.dataset.index = String(row.index);
+        button.setAttribute('aria-label', '여기에 블록 추가');
+        button.textContent = '＋';
+        if (selected) button.classList.add('is-selected');
+        if (!editable) button.disabled = true;
+        li.append(button);
+        listEl.append(li);
+        return;
+      }
+
+      const meta = blockMeta(row.type);
       li.className = 'program-item';
-      li.dataset.id = node.id;
+      li.dataset.id = row.id;
       li.dataset.action = 'select-block';
       li.tabIndex = 0;
 
-      const selectedText = node.id === selectedId ? ', 선택됨' : '';
+      const selectedText = row.id === selectedId ? ', 선택됨' : '';
+      const branchText = row.branchLabel ? `${row.branchLabel} 분기, ` : '';
       li.setAttribute(
         'aria-label',
-        `${index + 1}번째 블록, ${meta.label}${selectedText}`
+        `${branchText}${row.index + 1}번째 블록, ${meta.label}${selectedText}`
       );
 
-      if (node.id === selectedId) li.classList.add('is-selected');
-      if (node.id === activeId) li.classList.add('is-active');
-      if (node.id === failedId) li.classList.add('is-failed');
+      if (row.id === selectedId) li.classList.add('is-selected');
+      if (row.id === activeId) li.classList.add('is-active');
+      if (row.id === failedId) li.classList.add('is-failed');
       if (!editable) li.classList.add('is-readonly');
 
+      const siblings = branchSizes.get(`${row.parentId ?? ''}|${row.branch}`) || 1;
+      const canMoveUp = editable && row.index > 0;
+      const canMoveDown = editable && row.index < siblings - 1;
+
+      const repeatControls = row.type === 'repeat'
+        ? `
+          <span class="repeat-control" role="group" aria-label="반복 횟수">
+            <button type="button" class="icon-btn" data-action="repeat-dec" data-id="${row.id}" aria-label="반복 횟수 줄이기" ${editable && row.count > 0 ? '' : 'disabled'}>−</button>
+            <span class="repeat-count">${row.count}×</span>
+            <button type="button" class="icon-btn" data-action="repeat-inc" data-id="${row.id}" aria-label="반복 횟수 늘리기" ${editable && row.count < 99 ? '' : 'disabled'}>＋</button>
+          </span>
+        `
+        : '';
+
       li.innerHTML = `
-        <span class="block-index" aria-hidden="true">${index + 1}</span>
+        <span class="block-index" aria-hidden="true">${row.index + 1}</span>
         <span class="program-block ${meta.className}">
           <span aria-hidden="true">${meta.icon}</span> ${meta.label}
         </span>
+        ${repeatControls}
         <span class="item-actions">
-          <button type="button" class="icon-btn" data-action="move-up" data-id="${node.id}" aria-label="${meta.label} 블록 위로 이동" ${editable && index > 0 ? '' : 'disabled'}>↑</button>
-          <button type="button" class="icon-btn" data-action="move-down" data-id="${node.id}" aria-label="${meta.label} 블록 아래로 이동" ${editable && index < program.length - 1 ? '' : 'disabled'}>↓</button>
-          <button type="button" class="icon-btn danger" data-action="delete-block" data-id="${node.id}" aria-label="${meta.label} 블록 삭제" ${editable ? '' : 'disabled'}>×</button>
+          <button type="button" class="icon-btn" data-action="move-up" data-id="${row.id}" aria-label="${meta.label} 블록 위로 이동" ${canMoveUp ? '' : 'disabled'}>↑</button>
+          <button type="button" class="icon-btn" data-action="move-down" data-id="${row.id}" aria-label="${meta.label} 블록 아래로 이동" ${canMoveDown ? '' : 'disabled'}>↓</button>
+          <button type="button" class="icon-btn danger" data-action="delete-block" data-id="${row.id}" aria-label="${meta.label} 블록 삭제" ${editable ? '' : 'disabled'}>×</button>
         </span>
       `;
 
@@ -491,6 +615,7 @@
     focusLevelSelect,
     focusLevelHeading,
     renderGame,
+    flattenRows,
     renderProgram,
     updateLevelStars,
     showFeedback,
