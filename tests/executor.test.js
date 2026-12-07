@@ -4,6 +4,7 @@ const {
   createState,
   step,
   isWall,
+  frontIsWall,
   cellAt,
   flatten,
   run
@@ -246,4 +247,196 @@ test('flatten은 출력이 없는 중첩 repeat에서 무한 반복하지 않는
   ];
 
   assert.equal(flatten(program).length, 0);
+});
+
+test('frontIsWall은 앞 칸이 벽이거나 미로 밖이면 true다', () => {
+  assert.equal(frontIsWall(LEVEL.grid, 1, 1, 'E'), false);
+  assert.equal(frontIsWall(LEVEL.grid, 1, 1, 'N'), true);
+  assert.equal(frontIsWall(LEVEL.grid, 1, 1, 'S'), true);
+  assert.equal(frontIsWall(LEVEL.grid, 0, 1, 'W'), true);
+  assert.equal(frontIsWall(LEVEL.grid, 2, 1, 'E'), false);
+  assert.equal(frontIsWall(LEVEL.grid, 3, 1, 'E'), true);
+});
+
+test('if는 앞이 벽이면 then 분기를 실행한다', () => {
+  const level = { ...LEVEL, start: { x: 1, y: 1, dir: 'N' } };
+  const program = [
+    {
+      id: 'i1',
+      type: 'if',
+      children: [{ id: 'then1', type: 'turnLeft' }],
+      elseChildren: [{ id: 'else1', type: 'move' }]
+    }
+  ];
+
+  const frames = [...run(program, level)];
+
+  assert.deepEqual(
+    frames.map((frame) => frame.command && frame.command.id),
+    [null, 'then1', null]
+  );
+  assert.equal(frames[1].state.dir, 'W');
+});
+
+test('if는 앞이 길이면 else 분기를 실행한다', () => {
+  const program = [
+    {
+      id: 'i1',
+      type: 'if',
+      children: [{ id: 'then1', type: 'turnLeft' }],
+      elseChildren: [{ id: 'else1', type: 'move' }]
+    }
+  ];
+
+  const frames = [...run(program, LEVEL)];
+
+  assert.deepEqual(
+    frames.map((frame) => frame.command && frame.command.id),
+    [null, 'else1', null]
+  );
+  assert.equal(frames[1].state.x, 2);
+});
+
+test('if 조건은 앞선 명령으로 이동한 뒤 새 위치에서 다시 평가된다', () => {
+  const level = {
+    grid: ['#####', '#S.##', '#####'],
+    start: { x: 1, y: 1, dir: 'E' },
+    maxSteps: 10
+  };
+  const program = [
+    {
+      id: 'i1',
+      type: 'if',
+      children: [{ id: 'turn1', type: 'turnLeft' }],
+      elseChildren: [{ id: 'move1', type: 'move' }]
+    },
+    {
+      id: 'i2',
+      type: 'if',
+      children: [{ id: 'turn2', type: 'turnRight' }],
+      elseChildren: [{ id: 'move2', type: 'move' }]
+    }
+  ];
+
+  const frames = [...run(program, level)];
+
+  assert.deepEqual(
+    frames.map((frame) => frame.command && frame.command.id),
+    [null, 'move1', 'turn2', null]
+  );
+  assert.equal(frames.at(-2).state.dir, 'S');
+});
+
+test('중첩 repeat 안의 if가 명령 순서대로 실행된다', () => {
+  const level = {
+    grid: ['#####', '#S.#', '#####'],
+    start: { x: 1, y: 1, dir: 'E' },
+    maxSteps: 10
+  };
+  const program = [
+    {
+      id: 'r1',
+      type: 'repeat',
+      count: 2,
+      children: [
+        {
+          id: 'i1',
+          type: 'if',
+          children: [{ id: 'turn1', type: 'turnLeft' }],
+          elseChildren: [{ id: 'move1', type: 'move' }]
+        }
+      ]
+    }
+  ];
+
+  const frames = [...run(program, level)];
+
+  assert.deepEqual(
+    frames.map((frame) => frame.command && frame.command.id),
+    [null, 'move1', 'turn1', null]
+  );
+  assert.equal(frames.at(-1).state.dir, 'N');
+});
+
+test('if 안의 repeat도 명령 순서대로 실행된다', () => {
+  const level = { ...LEVEL, start: { x: 1, y: 1, dir: 'N' } };
+  const program = [
+    {
+      id: 'i1',
+      type: 'if',
+      children: [
+        {
+          id: 'r1',
+          type: 'repeat',
+          count: 2,
+          children: [{ id: 'turn1', type: 'turnLeft' }]
+        }
+      ],
+      elseChildren: [{ id: 'move1', type: 'move' }]
+    }
+  ];
+
+  const frames = [...run(program, level)];
+
+  assert.deepEqual(
+    frames.map((frame) => frame.command && frame.command.id),
+    [null, 'turn1', 'turn1', null]
+  );
+  assert.equal(frames.at(-1).state.dir, 'S');
+});
+
+test('if는 elseChildren이 없으면 아무것도 실행하지 않는다', () => {
+  const program = [{ id: 'i1', type: 'if', children: [] }];
+
+  const frames = [...run(program, LEVEL)];
+
+  assert.equal(frames.length, 2);
+  assert.equal(frames.at(-1).state.status, 'incomplete');
+});
+
+test('run은 출력이 없는 repeat에서 무한 반복하지 않는다', () => {
+  const program = [
+    {
+      id: 'r1',
+      type: 'repeat',
+      count: 1000,
+      children: [
+        { id: 'i1', type: 'if', children: [], elseChildren: [] }
+      ]
+    }
+  ];
+
+  const frames = [...run(program, LEVEL)];
+
+  assert.equal(frames.length, 2);
+  assert.equal(frames.at(-1).state.status, 'incomplete');
+});
+
+test('run은 실행한 명령이 1,000개를 넘지 않는다', () => {
+  const program = [
+    {
+      id: 'r1',
+      type: 'repeat',
+      count: 2000,
+      children: [{ id: 'turn1', type: 'turnLeft' }]
+    }
+  ];
+
+  const frames = [...run(program, { ...LEVEL, maxSteps: 5000 })];
+
+  assert.equal(frames.filter((frame) => frame.command).length, 1000);
+  assert.equal(frames.at(-1).state.status, 'incomplete');
+});
+
+test('run은 repeat 깊이 5까지 허용하고 6에서 거부한다', () => {
+  function nested(depth) {
+    let node = { id: 'm', type: 'move' };
+    for (let i = 0; i < depth; i += 1) {
+      node = { id: `r${i}`, type: 'repeat', count: 1, children: [node] };
+    }
+    return [node];
+  }
+
+  assert.equal([...run(nested(5), LEVEL)].length, 3);
+  assert.throws(() => [...run(nested(6), LEVEL)], RangeError);
 });
