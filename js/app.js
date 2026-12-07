@@ -17,6 +17,7 @@
     level: null,
     program: [],
     selectedId: null,
+    selectedSlot: null,
     state: null,
     data: storage.load(),
     mode: 'idle',
@@ -50,6 +51,7 @@
     app.level = null;
     app.program = [];
     app.selectedId = null;
+    app.selectedSlot = null;
     app.state = null;
     app.mode = 'idle';
     app.run = null;
@@ -77,6 +79,7 @@
     app.level = LEVELS[index];
     app.program = app.level.starterProgram.map((type) => programLib.createBlock(type));
     app.selectedId = null;
+    app.selectedSlot = null;
     app.state = executor.createState(app.level);
     app.mode = 'idle';
     app.run = null;
@@ -115,6 +118,15 @@
         break;
       case 'select-block':
         selectBlock(target.dataset.id);
+        break;
+      case 'select-slot':
+        selectSlot(target.dataset.parent, target.dataset.branch, Number(target.dataset.index));
+        break;
+      case 'repeat-inc':
+        changeRepeat(target.dataset.id, 1);
+        break;
+      case 'repeat-dec':
+        changeRepeat(target.dataset.id, -1);
         break;
       case 'move-up':
         moveBlock(target.dataset.id, -1);
@@ -214,56 +226,71 @@
       return;
     }
 
-    let index = app.program.length;
-    if (app.selectedId) {
-      const selectedIndex = app.program.findIndex(
-        (node) => node.id === app.selectedId
-      );
-      if (selectedIndex !== -1) index = selectedIndex + 1;
+    let target = { parentId: null, branch: 'root', index: app.program.length };
+    if (app.selectedSlot) {
+      target = { ...app.selectedSlot };
+    } else if (app.selectedId) {
+      const location = programLib.findLocation(app.program, app.selectedId);
+      if (location) {
+        target = {
+          parentId: location.parentId,
+          branch: location.branch,
+          index: location.index + 1
+        };
+      }
     }
 
-    app.program = programLib.addBlock(app.program, type, index);
-    const added = app.program[index];
-    app.selectedId = added.id;
+    const block = programLib.createBlock(type);
+    app.program = programLib.insertBlock(app.program, block, target);
+    app.selectedId = block.id;
+    app.selectedSlot = null;
 
-    render.renderProgram(document.getElementById('programList'), app.program, {
-      selectedId: app.selectedId,
-      activeId: null,
-      failedId: null,
-      editable: true
-    });
-    focusBlock(added.id);
+    renderEditor({ activeId: null, failedId: null, editable: true });
+    focusBlock(block.id);
     render.announce(`${blockLabel(type)} 블록을 추가했어요.`);
   }
 
   function selectBlock(id) {
-    if (!app.program.some((node) => node.id === id)) return;
+    if (!programLib.findBlock(app.program, id)) return;
 
     app.selectedId = id;
-    render.renderProgram(document.getElementById('programList'), app.program, {
-      selectedId: app.selectedId,
-      activeId: app.activeId,
-      failedId: app.failedId,
+    app.selectedSlot = null;
+    renderEditor({
       editable: app.mode !== 'running' && app.mode !== 'paused'
     });
     focusBlock(id);
   }
 
+  function selectSlot(parentId, branch, index) {
+    if (!app.level || !prepareEdit()) return;
+
+    app.selectedId = null;
+    app.selectedSlot = {
+      parentId: parentId || null,
+      branch: branch || 'root',
+      index: Number(index) || 0
+    };
+    renderEditor({ editable: true });
+    focusSlot(app.selectedSlot);
+  }
+
   function moveBlock(id, delta) {
     if (!app.level || !prepareEdit()) return;
 
-    const before = app.program.map((node) => node.id).join(',');
+    const location = programLib.findLocation(app.program, id);
+    if (!location) return;
+
+    const siblings = branchList(app.program, location.parentId, location.branch);
+    const before = (siblings || []).map((node) => node.id).join(',');
     app.program = programLib.moveBlock(app.program, id, delta);
-    const after = app.program.map((node) => node.id).join(',');
+    const after = (
+      branchList(app.program, location.parentId, location.branch) || []
+    ).map((node) => node.id).join(',');
     if (before === after) return;
 
     app.selectedId = id;
-    render.renderProgram(document.getElementById('programList'), app.program, {
-      selectedId: app.selectedId,
-      activeId: null,
-      failedId: null,
-      editable: true
-    });
+    app.selectedSlot = null;
+    renderEditor({ activeId: null, failedId: null, editable: true });
     focusBlock(id);
     render.announce('블록 순서를 바꿨어요.');
   }
@@ -271,27 +298,95 @@
   function deleteBlock(id) {
     if (!app.level || !prepareEdit()) return;
 
-    const index = app.program.findIndex((node) => node.id === id);
-    if (index === -1) return;
+    const location = programLib.findLocation(app.program, id);
+    if (!location) return;
 
-    const nextProgram = programLib.removeBlock(app.program, id);
-    app.program = nextProgram;
-    const neighbor = nextProgram[Math.min(index, nextProgram.length - 1)];
-    app.selectedId = neighbor ? neighbor.id : null;
+    app.program = programLib.removeBlock(app.program, id);
 
-    render.renderProgram(document.getElementById('programList'), app.program, {
-      selectedId: app.selectedId,
-      activeId: null,
-      failedId: null,
-      editable: true
-    });
+    const siblings = branchList(app.program, location.parentId, location.branch) || [];
+    const neighbor = siblings[Math.min(location.index, siblings.length - 1)] || null;
+
+    if (neighbor) {
+      app.selectedId = neighbor.id;
+      app.selectedSlot = null;
+    } else {
+      app.selectedId = null;
+      app.selectedSlot = {
+        parentId: location.parentId,
+        branch: location.branch,
+        index: 0
+      };
+    }
+
+    renderEditor({ activeId: null, failedId: null, editable: true });
     if (neighbor) focusBlock(neighbor.id);
+    else focusSlot(app.selectedSlot);
     render.announce('블록을 삭제했어요.');
+  }
+
+  function changeRepeat(id, delta) {
+    if (!app.level || !prepareEdit()) return;
+
+    const block = programLib.findBlock(app.program, id);
+    if (!block || block.type !== 'repeat') return;
+
+    const count = (Number(block.count) || 0) + delta;
+    if (count < 0 || count > 99) return;
+
+    app.program = programLib.updateRepeatCount(app.program, id, count);
+    renderEditor({ activeId: null, failedId: null, editable: true });
+    focusRepeatButton(id, delta < 0 ? 'repeat-dec' : 'repeat-inc');
+    render.announce(`반복 횟수를 ${count}번으로 바꿨어요.`);
+  }
+
+  function branchList(program, parentId, branch) {
+    if (!parentId) return program;
+    const parent = programLib.findBlock(program, parentId);
+    if (!parent) return null;
+    if (branch === 'else') return parent.elseChildren || null;
+    return parent.children || null;
+  }
+
+  function renderEditor(options = {}) {
+    const listEl = document.getElementById('programList');
+    if (!listEl) return;
+
+    const editable = options.editable !== undefined
+      ? options.editable
+      : app.mode !== 'running' && app.mode !== 'paused';
+
+    render.renderProgram(listEl, app.program, {
+      selectedId: app.selectedId,
+      selectedSlot: app.selectedSlot,
+      activeId: options.activeId !== undefined ? options.activeId : app.activeId,
+      failedId: options.failedId !== undefined ? options.failedId : app.failedId,
+      editable
+    });
+
+    const count = document.getElementById('blockCount');
+    if (count) count.textContent = String(programLib.countBlocks(app.program));
   }
 
   function focusBlock(id) {
     const el = document.querySelector(`.program-item[data-id="${id}"]`);
     if (el) el.focus();
+  }
+
+  function focusSlot(slot) {
+    if (!slot) return;
+    const el = document.querySelector(
+      `.slot-btn[data-parent="${slot.parentId ?? ''}"][data-branch="${slot.branch}"][data-index="${slot.index}"]`
+    );
+    if (el) el.focus();
+  }
+
+  function focusRepeatButton(id, action) {
+    const el = document.querySelector(`[data-action="${action}"][data-id="${id}"]`);
+    if (el && !el.disabled) {
+      el.focus();
+      return;
+    }
+    focusBlock(id);
   }
 
   function startOrResume() {
@@ -318,12 +413,7 @@
     app.activeId = null;
     app.failedId = null;
     render.clearFeedback();
-    render.renderProgram(document.getElementById('programList'), app.program, {
-      selectedId: app.selectedId,
-      activeId: null,
-      failedId: null,
-      editable: false
-    });
+    renderEditor({ activeId: null, failedId: null, editable: false });
     syncControls();
     scheduleTick(0);
   }
@@ -400,12 +490,7 @@
     const maze = document.getElementById('maze');
     if (maze) render.updateMaze(maze, app.state);
     render.updateSummary(document.getElementById('mazeSummary'), app.level, app.state);
-    render.renderProgram(document.getElementById('programList'), app.program, {
-      selectedId: app.selectedId,
-      activeId: app.activeId,
-      failedId: app.failedId,
-      editable: false
-    });
+    renderEditor({ activeId: app.activeId, failedId: app.failedId, editable: false });
   }
 
   function finishRun(state) {
@@ -424,12 +509,7 @@
       updateStarTotal();
       render.updateLevelStars(document.querySelector('.level-stars'), stars);
 
-      render.renderProgram(document.getElementById('programList'), app.program, {
-        selectedId: app.selectedId,
-        activeId: null,
-        failedId: null,
-        editable: true
-      });
+      renderEditor({ activeId: null, failedId: null, editable: true });
       syncControls();
       render.showFeedback('목표에 도착했어요!', 'success');
       render.announce(`목표에 도착했어요. 별 ${stars}개를 받았어요.`);
@@ -455,18 +535,17 @@
 
     const message = failureMessage(state.status);
     render.showFeedback(message, 'error');
-    render.renderProgram(document.getElementById('programList'), app.program, {
-      selectedId: app.selectedId,
-      activeId: app.activeId,
-      failedId: app.failedId,
-      editable: true
-    });
+    renderEditor({ activeId: app.activeId, failedId: app.failedId, editable: true });
     syncControls();
     render.announce(message);
   }
 
+  function optimalBlocks(level) {
+    return level.optimalBlocks ?? level.referenceSolution.length;
+  }
+
   function calcStars(blocks, level) {
-    if (blocks <= level.referenceSolution.length) return 3;
+    if (blocks <= optimalBlocks(level)) return 3;
     if (blocks <= level.maxBlocks) return 2;
     return 1;
   }
@@ -478,7 +557,7 @@
       stars,
       blocks,
       bestBlocks: record.bestBlocks,
-      optimal: app.level.referenceSolution.length,
+      optimal: optimalBlocks(app.level),
       hasNext: app.levelIndex < LEVELS.length - 1,
       isFinal: app.levelIndex === LEVELS.length - 1
     });
@@ -517,12 +596,7 @@
       render.updateMaze(maze, app.state);
     }
     render.updateSummary(document.getElementById('mazeSummary'), app.level, app.state);
-    render.renderProgram(document.getElementById('programList'), app.program, {
-      selectedId: app.selectedId,
-      activeId: null,
-      failedId: null,
-      editable: true
-    });
+    renderEditor({ activeId: null, failedId: null, editable: true });
     render.clearFeedback();
     syncControls();
 
@@ -607,7 +681,8 @@
       move: '앞으로',
       turnLeft: '왼쪽으로',
       turnRight: '오른쪽으로',
-      repeat: '반복'
+      repeat: '반복',
+      if: '만약'
     }[type] || type;
   }
 
