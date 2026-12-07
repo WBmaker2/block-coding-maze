@@ -253,7 +253,7 @@
               <h3 id="programTitle">내 프로그램</h3>
               <p class="block-count">
                 <strong id="blockCount" aria-live="polite">${program.length}</strong>개
-                <span class="target">3별 목표 ${level.referenceSolution.length}개</span>
+                <span class="target">3별 목표 ${level.optimalBlocks ?? level.referenceSolution.length}개</span>
               </p>
             </div>
             <p class="program-empty" id="programEmpty">블록을 눌러 프로그램을 만들어 보세요.</p>

@@ -374,6 +374,275 @@
         'move', 'move'
       ],
       starterProgram: []
+    },
+    {
+      id: 'l13',
+      title: '반복 시작',
+      concept: '반복',
+      grid: [
+        '#######',
+        '#S..###',
+        '###.###',
+        '#G..###',
+        '#######',
+        '#######',
+        '#######'
+      ],
+      start: { x: 1, y: 1, dir: 'E' },
+      allowedBlocks: ['move', 'turnLeft', 'turnRight', 'repeat'],
+      maxBlocks: 8,
+      maxSteps: 20,
+      hint: '같은 동작이 세 번 반복돼요. 반복 블록 안에 이동 두 번과 오른쪽 회전을 넣어 보세요.',
+      teaching: '같은 명령이 여러 번 나오면 반복 블록으로 묶어 횟수만 적어요.',
+      referenceSolution: [
+        'move', 'move', 'turnRight',
+        'move', 'move', 'turnRight',
+        'move', 'move'
+      ],
+      referenceProgram: [
+        {
+          id: 'l13_repeat',
+          type: 'repeat',
+          count: 3,
+          children: [
+            { id: 'l13_move1', type: 'move' },
+            { id: 'l13_move2', type: 'move' },
+            { id: 'l13_turn', type: 'turnRight' }
+          ]
+        }
+      ],
+      optimalBlocks: 4,
+      starterProgram: []
+    },
+    {
+      id: 'l14',
+      title: '계단 반복',
+      concept: '반복',
+      grid: [
+        '#######',
+        '#S.####',
+        '##..###',
+        '###..##',
+        '####..#',
+        '#####G#',
+        '#######'
+      ],
+      start: { x: 1, y: 1, dir: 'E' },
+      allowedBlocks: ['move', 'turnLeft', 'turnRight', 'repeat'],
+      maxBlocks: 15,
+      maxSteps: 30,
+      hint: '오른쪽, 아래, 오른쪽, 왼쪽... 계단 모양이 네 번 이어져요.',
+      teaching: '반복 블록 안에는 이동과 회전을 여러 개 넣을 수 있어요.',
+      referenceSolution: [
+        'move', 'turnRight', 'move', 'turnLeft',
+        'move', 'turnRight', 'move', 'turnLeft',
+        'move', 'turnRight', 'move', 'turnLeft',
+        'move', 'turnRight', 'move'
+      ],
+      referenceProgram: [
+        {
+          id: 'l14_repeat',
+          type: 'repeat',
+          count: 4,
+          children: [
+            { id: 'l14_move1', type: 'move' },
+            { id: 'l14_turnRight', type: 'turnRight' },
+            { id: 'l14_move2', type: 'move' },
+            { id: 'l14_turnLeft', type: 'turnLeft' }
+          ]
+        }
+      ],
+      optimalBlocks: 5,
+      starterProgram: []
+    },
+    {
+      id: 'l15',
+      title: '반복 속 반복',
+      concept: '반복',
+      grid: [
+        '#######',
+        '#S....#',
+        '#####.#',
+        '#####.#',
+        '#####.#',
+        '#####G#',
+        '#######'
+      ],
+      start: { x: 1, y: 1, dir: 'E' },
+      allowedBlocks: ['move', 'turnLeft', 'turnRight', 'repeat'],
+      maxBlocks: 9,
+      maxSteps: 20,
+      hint: '큰 반복 안에 작은 반복을 넣어 보세요. 작은 반복은 네 번 이동해요.',
+      teaching: '반복 블록 안에 또 반복 블록을 넣을 수 있어요.',
+      referenceSolution: [
+        'move', 'move', 'move', 'move',
+        'turnRight',
+        'move', 'move', 'move', 'move'
+      ],
+      referenceProgram: [
+        {
+          id: 'l15_repeatOuter',
+          type: 'repeat',
+          count: 2,
+          children: [
+            {
+              id: 'l15_repeatInner',
+              type: 'repeat',
+              count: 4,
+              children: [{ id: 'l15_move', type: 'move' }]
+            },
+            { id: 'l15_turn', type: 'turnRight' }
+          ]
+        }
+      ],
+      optimalBlocks: 4,
+      starterProgram: []
+    },
+    {
+      id: 'l16',
+      title: '만약 벽이면',
+      concept: '조건',
+      grid: [
+        '#######',
+        '#S...##',
+        '###G.##',
+        '###..##',
+        '#######',
+        '#######',
+        '#######'
+      ],
+      start: { x: 1, y: 1, dir: 'E' },
+      allowedBlocks: ['move', 'turnLeft', 'turnRight', 'repeat', 'if'],
+      maxBlocks: 10,
+      maxSteps: 20,
+      hint: '앞이 벽이면 오른쪽으로 돌고, 아니면 앞으로 가요. 반복 안에 만약 블록을 넣어 보세요.',
+      teaching: '만약 블록은 앞을 확인하고, 맞을 때만 안쪽 명령을 실행해요.',
+      referenceSolution: [
+        'move', 'move', 'move',
+        'turnRight',
+        'move', 'move',
+        'turnRight',
+        'move',
+        'turnRight',
+        'move'
+      ],
+      referenceProgram: [
+        {
+          id: 'l16_repeat',
+          type: 'repeat',
+          count: 10,
+          children: [
+            {
+              id: 'l16_if',
+              type: 'if',
+              children: [{ id: 'l16_turn', type: 'turnRight' }],
+              elseChildren: [{ id: 'l16_move', type: 'move' }]
+            }
+          ]
+        }
+      ],
+      optimalBlocks: 4,
+      starterProgram: []
+    },
+    {
+      id: 'l17',
+      title: '조건으로 따라가기',
+      concept: '조건',
+      grid: [
+        '#######',
+        '#S....#',
+        '#####.#',
+        '##..G.#',
+        '##.##.#',
+        '##....#',
+        '#######'
+      ],
+      start: { x: 1, y: 1, dir: 'E' },
+      allowedBlocks: ['move', 'turnLeft', 'turnRight', 'repeat', 'if'],
+      maxBlocks: 19,
+      maxSteps: 40,
+      hint: '벽을 만날 때마다 오른쪽으로 돌면 길이 이어져요. 반복 횟수는 넉넉하게 정해도 돼요.',
+      teaching: '조건을 쓰면 같은 프로그램으로 여러 모양의 길을 따라갈 수 있어요.',
+      referenceSolution: [
+        'move', 'move', 'move', 'move',
+        'turnRight',
+        'move', 'move', 'move', 'move',
+        'turnRight',
+        'move', 'move', 'move',
+        'turnRight',
+        'move', 'move',
+        'turnRight',
+        'move', 'move'
+      ],
+      referenceProgram: [
+        {
+          id: 'l17_repeat',
+          type: 'repeat',
+          count: 19,
+          children: [
+            {
+              id: 'l17_if',
+              type: 'if',
+              children: [{ id: 'l17_turn', type: 'turnRight' }],
+              elseChildren: [{ id: 'l17_move', type: 'move' }]
+            }
+          ]
+        }
+      ],
+      optimalBlocks: 4,
+      starterProgram: []
+    },
+    {
+      id: 'l18',
+      title: '조건 미로 탈출',
+      concept: '종합',
+      grid: [
+        '#########',
+        '#......S#',
+        '#.#######',
+        '#.#....##',
+        '#.#.##.##',
+        '#.#G##.##',
+        '#.####.##',
+        '#......##',
+        '#########'
+      ],
+      start: { x: 7, y: 1, dir: 'W' },
+      allowedBlocks: ['move', 'turnLeft', 'turnRight', 'repeat', 'if'],
+      maxBlocks: 31,
+      maxSteps: 60,
+      hint: '이번에는 벽을 만나면 왼쪽으로 돌아요. 만약 블록 안의 회전만 바꿔 보세요.',
+      teaching: '만약 블록 안의 명령만 바꾸면 다른 미로도 탈출할 수 있어요.',
+      referenceSolution: [
+        'move', 'move', 'move', 'move', 'move', 'move',
+        'turnLeft',
+        'move', 'move', 'move', 'move', 'move', 'move',
+        'turnLeft',
+        'move', 'move', 'move', 'move', 'move',
+        'turnLeft',
+        'move', 'move', 'move', 'move',
+        'turnLeft',
+        'move', 'move', 'move',
+        'turnLeft',
+        'move', 'move'
+      ],
+      referenceProgram: [
+        {
+          id: 'l18_repeat',
+          type: 'repeat',
+          count: 31,
+          children: [
+            {
+              id: 'l18_if',
+              type: 'if',
+              children: [{ id: 'l18_turn', type: 'turnLeft' }],
+              elseChildren: [{ id: 'l18_move', type: 'move' }]
+            }
+          ]
+        }
+      ],
+      optimalBlocks: 4,
+      starterProgram: []
     }
   ];
 

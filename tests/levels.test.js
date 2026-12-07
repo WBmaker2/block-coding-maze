@@ -2,6 +2,16 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { LEVELS } = require('../data/levels.js');
 const { createState, run } = require('../js/executor.js');
+const { countBlocks } = require('../js/program.js');
+
+const BASE_BLOCKS = ['move', 'turnLeft', 'turnRight'];
+const PHASE2_BLOCKS = ['repeat', 'if'];
+const REPEAT_LEVELS = ['l13', 'l14', 'l15'];
+const IF_LEVELS = ['l16', 'l17', 'l18'];
+
+function isPhase2Level(level) {
+  return Number(level.id.slice(1)) > 12;
+}
 
 function toProgram(types) {
   return types.map((type, index) => ({
@@ -16,6 +26,32 @@ function finish(level, types) {
     last = frame.state;
   }
   return last;
+}
+
+function finishProgram(level, program) {
+  let last = createState(level);
+  for (const frame of run(program, level)) {
+    last = frame.state;
+  }
+  return last;
+}
+
+function blockTypes(program) {
+  const types = new Set();
+
+  const visit = (nodes) => {
+    for (const node of nodes) {
+      types.add(node.type);
+      if (node.type === 'repeat') visit(node.children || []);
+      if (node.type === 'if') {
+        visit(node.children || []);
+        visit(node.elseChildren || []);
+      }
+    }
+  };
+
+  visit(program);
+  return types;
 }
 
 function passableCells(level) {
@@ -75,13 +111,53 @@ for (const level of LEVELS) {
     assert.equal(level.grid[level.start.y][level.start.x], 'S');
     assert.ok(['N', 'E', 'S', 'W'].includes(level.start.dir));
 
-    assert.deepEqual(level.allowedBlocks, ['move', 'turnLeft', 'turnRight']);
+    for (const type of BASE_BLOCKS) {
+      assert.ok(level.allowedBlocks.includes(type), `${level.id}는 ${type}를 허용한다`);
+    }
+    for (const type of level.allowedBlocks) {
+      assert.ok(
+        [...BASE_BLOCKS, ...PHASE2_BLOCKS].includes(type),
+        `${level.id}의 알 수 없는 블록: ${type}`
+      );
+    }
+    if (isPhase2Level(level)) {
+      assert.ok(
+        [7, 9].includes(level.grid.length) && level.grid.length === level.grid[0].length,
+        `${level.id}는 7×7 또는 9×9 미로다`
+      );
+    } else {
+      assert.deepEqual(level.allowedBlocks, BASE_BLOCKS);
+    }
+
     assert.ok(level.referenceSolution.length <= level.maxBlocks);
     assert.ok(level.referenceSolution.length <= level.maxSteps);
     assert.ok(level.referenceSolution.every((type) => level.allowedBlocks.includes(type)));
 
     const result = finish(level, level.referenceSolution);
     assert.equal(result.status, 'won', `${level.id} 참조 풀이가 목표에 도착해야 한다`);
+
+    if (level.referenceProgram) {
+      assert.equal(
+        countBlocks(level.referenceProgram),
+        level.optimalBlocks,
+        `${level.id} optimalBlocks는 참조 프로그램의 블록 수와 같다`
+      );
+      assert.ok(level.optimalBlocks <= level.maxBlocks, `${level.id} 3별 목표는 maxBlocks 이하다`);
+      assert.ok(
+        level.optimalBlocks < level.referenceSolution.length,
+        `${level.id} 참조 프로그램은 평면 풀이보다 적은 블록을 쓴다`
+      );
+      for (const type of blockTypes(level.referenceProgram)) {
+        assert.ok(level.allowedBlocks.includes(type), `${level.id}는 ${type}를 허용한다`);
+      }
+      assert.equal(
+        finishProgram(level, level.referenceProgram).status,
+        'won',
+        `${level.id} 참조 프로그램이 목표에 도착해야 한다`
+      );
+    } else {
+      assert.equal(level.optimalBlocks, undefined);
+    }
 
     const reachable = reachableFrom(level);
     const passable = passableCells(level);
@@ -114,6 +190,32 @@ test('디버깅 레벨은 l07~l09이고 시작 프로그램은 아직 클리어�
       finish(level, level.starterProgram).status,
       'won',
       `${level.id} 시작 프로그램은 실패해야 한다`
+    );
+  }
+});
+
+test('레벨 13~18은 repeat와 if를 가르친다', () => {
+  const byId = new Map(LEVELS.map((level) => [level.id, level]));
+
+  for (const id of REPEAT_LEVELS) {
+    const level = byId.get(id);
+    assert.ok(level, `${id}가 있어야 한다`);
+    assert.ok(level.allowedBlocks.includes('repeat'), `${id}는 repeat를 허용한다`);
+    assert.ok(level.referenceProgram, `${id}는 참조 프로그램이 있다`);
+    assert.ok(
+      blockTypes(level.referenceProgram).has('repeat'),
+      `${id} 참조 프로그램은 repeat을 쓴다`
+    );
+  }
+
+  for (const id of IF_LEVELS) {
+    const level = byId.get(id);
+    assert.ok(level, `${id}가 있어야 한다`);
+    assert.ok(level.allowedBlocks.includes('if'), `${id}는 if를 허용한다`);
+    assert.ok(level.referenceProgram, `${id}는 참조 프로그램이 있다`);
+    assert.ok(
+      blockTypes(level.referenceProgram).has('if'),
+      `${id} 참조 프로그램은 if를 쓴다`
     );
   }
 });
