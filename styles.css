@@ -591,6 +591,11 @@ button:disabled {
   opacity: 0.55;
 }
 
+.program-item:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 3px;
+}
+
 .block-index {
   flex: none;
   width: 22px;
@@ -1109,6 +1114,15 @@ kbd {
     max-height: 260px;
   }
 
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .btn {
+    min-height: 44px;
+  }
+
   .maze {
     --cell: min(9vw, 40px);
   }
@@ -1131,5 +1145,10 @@ kbd {
 
   .btn-pulse::after {
     display: none;
+  }
+
+  .maze.is-shaking,
+  .program-item.is-failed {
+    animation: none;
   }
 }
