@@ -1,0 +1,615 @@
+(function (global) {
+  'use strict';
+
+  const { LEVELS } = global.BlockMaze.levels;
+  const { UPDATES } = global.BlockMaze.updates || { UPDATES: [] };
+  const executor = global.BlockMaze.executor;
+  const programLib = global.BlockMaze.program;
+  const storage = global.BlockMaze.storage;
+  const render = global.BlockMaze.render;
+
+  const screenEl = document.getElementById('screen');
+  const starTotalEl = document.getElementById('starTotal');
+  const ALLOWED_SPEEDS = [0.5, 1, 2, 4];
+
+  const app = {
+    levelIndex: 0,
+    level: null,
+    program: [],
+    selectedId: null,
+    state: null,
+    data: storage.load(),
+    mode: 'idle',
+    run: null,
+    timer: null,
+    winTimer: null,
+    activeId: null,
+    failedId: null,
+    speed: 1
+  };
+
+  function init() {
+    const storedSpeed = Number(app.data.settings.speed);
+    app.speed = ALLOWED_SPEEDS.includes(storedSpeed) ? storedSpeed : 1;
+
+    document.addEventListener('click', onClick);
+    document.addEventListener('keydown', onKeyDown);
+    document.addEventListener('change', onChange);
+
+    updateStarTotal();
+    showLevelSelect();
+    render.announce('블록 코딩 미로에 오신 것을 환영합니다.');
+  }
+
+  function showLevelSelect() {
+    clearRunTimer();
+    clearWinTimer();
+    render.closeWinDialog();
+    render.closeUpdatesDialog();
+
+    app.level = null;
+    app.program = [];
+    app.selectedId = null;
+    app.state = null;
+    app.mode = 'idle';
+    app.run = null;
+    app.activeId = null;
+    app.failedId = null;
+
+    updateStarTotal();
+    render.renderLevelSelect(screenEl, { levels: LEVELS, data: app.data });
+    render.focusLevelSelect();
+  }
+
+  function enterLevel(index) {
+    if (!Number.isInteger(index) || index < 0 || index >= LEVELS.length) return;
+    if (!storage.isUnlocked(app.data, LEVELS, index)) {
+      render.announce('이전 레벨을 먼저 클리어해야 해요.');
+      return;
+    }
+
+    clearRunTimer();
+    clearWinTimer();
+    render.closeWinDialog();
+    render.closeUpdatesDialog();
+
+    app.levelIndex = index;
+    app.level = LEVELS[index];
+    app.program = app.level.starterProgram.map((type) => programLib.createBlock(type));
+    app.selectedId = null;
+    app.state = executor.createState(app.level);
+    app.mode = 'idle';
+    app.run = null;
+    app.activeId = null;
+    app.failedId = null;
+
+    render.renderGame(screenEl, {
+      level: app.level,
+      index,
+      program: app.program,
+      state: app.state,
+      data: app.data,
+      selectedId: app.selectedId
+    });
+
+    applySpeed();
+    syncControls();
+    render.focusLevelHeading();
+  }
+
+  function onClick(event) {
+    const target = event.target.closest('[data-action]');
+    if (!target) return;
+
+    const action = target.dataset.action;
+    switch (action) {
+      case 'home':
+        event.preventDefault();
+        showLevelSelect();
+        break;
+      case 'select-level':
+        enterLevel(Number(target.dataset.index));
+        break;
+      case 'add-block':
+        addBlock(target.dataset.type);
+        break;
+      case 'select-block':
+        selectBlock(target.dataset.id);
+        break;
+      case 'move-up':
+        moveBlock(target.dataset.id, -1);
+        break;
+      case 'move-down':
+        moveBlock(target.dataset.id, 1);
+        break;
+      case 'delete-block':
+        deleteBlock(target.dataset.id);
+        break;
+      case 'run':
+        startOrResume();
+        break;
+      case 'pause':
+        pauseRun();
+        break;
+      case 'step':
+        stepOnce();
+        break;
+      case 'reset':
+        resetRun();
+        break;
+      case 'next-level':
+        goNextLevel();
+        break;
+      case 'retry':
+        retryLevel();
+        break;
+      case 'show-updates':
+        render.showUpdatesDialog(UPDATES);
+        break;
+      case 'close-updates':
+        render.closeUpdatesDialog();
+        break;
+      default:
+        break;
+    }
+  }
+
+  function onKeyDown(event) {
+    const item = event.target.closest('.program-item');
+    if (!item || event.target !== item) return;
+
+    const id = item.dataset.id;
+
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      deleteBlock(id);
+      return;
+    }
+    if (event.altKey && event.key === 'ArrowUp') {
+      event.preventDefault();
+      moveBlock(id, -1);
+      return;
+    }
+    if (event.altKey && event.key === 'ArrowDown') {
+      event.preventDefault();
+      moveBlock(id, 1);
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      selectBlock(id);
+    }
+  }
+
+  function onChange(event) {
+    if (event.target.id !== 'speedSelect') return;
+
+    app.speed = Number(event.target.value) || 1;
+    app.data = {
+      ...app.data,
+      settings: { ...app.data.settings, speed: app.speed }
+    };
+    storage.save(app.data);
+    applySpeed();
+    render.announce(`속도 ${app.speed}배`);
+  }
+
+  function prepareEdit() {
+    if (app.mode === 'running' || app.mode === 'paused') {
+      render.announce('실행 중에는 프로그램을 고칠 수 없어요. 먼저 처음으로 돌아가세요.');
+      return false;
+    }
+    if (app.mode === 'finished') {
+      resetRun({ silent: true });
+    }
+    return true;
+  }
+
+  function addBlock(type) {
+    if (!app.level || !prepareEdit()) return;
+    if (!app.level.allowedBlocks.includes(type)) return;
+
+    if (programLib.countBlocks(app.program) >= 100) {
+      render.announce('블록은 100개까지만 넣을 수 있어요.');
+      return;
+    }
+
+    let index = app.program.length;
+    if (app.selectedId) {
+      const selectedIndex = app.program.findIndex(
+        (node) => node.id === app.selectedId
+      );
+      if (selectedIndex !== -1) index = selectedIndex + 1;
+    }
+
+    app.program = programLib.addBlock(app.program, type, index);
+    const added = app.program[index];
+    app.selectedId = added.id;
+
+    render.renderProgram(document.getElementById('programList'), app.program, {
+      selectedId: app.selectedId,
+      activeId: null,
+      failedId: null,
+      editable: true
+    });
+    focusBlock(added.id);
+    render.announce(`${blockLabel(type)} 블록을 추가했어요.`);
+  }
+
+  function selectBlock(id) {
+    if (!app.program.some((node) => node.id === id)) return;
+
+    app.selectedId = id;
+    render.renderProgram(document.getElementById('programList'), app.program, {
+      selectedId: app.selectedId,
+      activeId: app.activeId,
+      failedId: app.failedId,
+      editable: app.mode !== 'running' && app.mode !== 'paused'
+    });
+    focusBlock(id);
+  }
+
+  function moveBlock(id, delta) {
+    if (!app.level || !prepareEdit()) return;
+
+    const before = app.program.map((node) => node.id).join(',');
+    app.program = programLib.moveBlock(app.program, id, delta);
+    const after = app.program.map((node) => node.id).join(',');
+    if (before === after) return;
+
+    app.selectedId = id;
+    render.renderProgram(document.getElementById('programList'), app.program, {
+      selectedId: app.selectedId,
+      activeId: null,
+      failedId: null,
+      editable: true
+    });
+    focusBlock(id);
+    render.announce('블록 순서를 바꿨어요.');
+  }
+
+  function deleteBlock(id) {
+    if (!app.level || !prepareEdit()) return;
+
+    const index = app.program.findIndex((node) => node.id === id);
+    if (index === -1) return;
+
+    const nextProgram = programLib.removeBlock(app.program, id);
+    app.program = nextProgram;
+    const neighbor = nextProgram[Math.min(index, nextProgram.length - 1)];
+    app.selectedId = neighbor ? neighbor.id : null;
+
+    render.renderProgram(document.getElementById('programList'), app.program, {
+      selectedId: app.selectedId,
+      activeId: null,
+      failedId: null,
+      editable: true
+    });
+    if (neighbor) focusBlock(neighbor.id);
+    render.announce('블록을 삭제했어요.');
+  }
+
+  function focusBlock(id) {
+    const el = document.querySelector(`.program-item[data-id="${id}"]`);
+    if (el) el.focus();
+  }
+
+  function startOrResume() {
+    if (!app.level || app.mode === 'running') return;
+
+    if (app.mode === 'paused') {
+      app.mode = 'running';
+      syncControls();
+      scheduleTick(0);
+      return;
+    }
+
+    if (app.program.length === 0) {
+      render.announce('먼저 블록을 추가하세요.');
+      return;
+    }
+
+    if (app.mode === 'finished') {
+      resetRun({ silent: true });
+    }
+
+    app.run = executor.run(app.program, app.level);
+    app.mode = 'running';
+    app.activeId = null;
+    app.failedId = null;
+    render.clearFeedback();
+    render.renderProgram(document.getElementById('programList'), app.program, {
+      selectedId: app.selectedId,
+      activeId: null,
+      failedId: null,
+      editable: false
+    });
+    syncControls();
+    scheduleTick(0);
+  }
+
+  function scheduleTick(delay) {
+    clearRunTimer();
+    app.timer = global.setTimeout(tick, delay);
+  }
+
+  function tick() {
+    if (app.mode !== 'running' || !app.run) return;
+
+    const frame = app.run.next();
+    if (frame.done) {
+      finishRun(app.state);
+      return;
+    }
+
+    applyFrame(frame.value);
+    if (isTerminal(app.state.status)) {
+      finishRun(app.state);
+      return;
+    }
+
+    scheduleTick(300 / app.speed);
+  }
+
+  function pauseRun() {
+    if (app.mode !== 'running') return;
+    clearRunTimer();
+    app.mode = 'paused';
+    syncControls();
+    render.announce('일시정지했어요.');
+  }
+
+  function stepOnce() {
+    if (!app.level || app.mode === 'running') return;
+
+    if (app.mode === 'finished') {
+      resetRun({ silent: true });
+    }
+    if (app.program.length === 0) {
+      render.announce('먼저 블록을 추가하세요.');
+      return;
+    }
+
+    if (!app.run) {
+      app.run = executor.run(app.program, app.level);
+      app.run.next();
+      app.mode = 'paused';
+      app.failedId = null;
+      render.clearFeedback();
+    }
+
+    const frame = app.run.next();
+    if (frame.done) {
+      finishRun(app.state);
+      return;
+    }
+
+    app.mode = 'paused';
+    applyFrame(frame.value);
+    if (isTerminal(app.state.status)) {
+      finishRun(app.state);
+      return;
+    }
+    syncControls();
+  }
+
+  function applyFrame(frame) {
+    app.state = frame.state;
+    app.activeId = frame.command ? frame.command.id : null;
+
+    const maze = document.getElementById('maze');
+    if (maze) render.updateMaze(maze, app.state);
+    render.updateSummary(document.getElementById('mazeSummary'), app.level, app.state);
+    render.renderProgram(document.getElementById('programList'), app.program, {
+      selectedId: app.selectedId,
+      activeId: app.activeId,
+      failedId: app.failedId,
+      editable: false
+    });
+  }
+
+  function finishRun(state) {
+    clearRunTimer();
+    app.state = state;
+    app.mode = 'finished';
+
+    if (state.status === 'won') {
+      app.activeId = null;
+      app.failedId = null;
+
+      const blocks = programLib.countBlocks(app.program);
+      const stars = calcStars(blocks, app.level);
+      app.data = storage.recordResult(app.data, app.level.id, { stars, blocks });
+      storage.save(app.data);
+      updateStarTotal();
+      render.updateLevelStars(document.querySelector('.level-stars'), stars);
+
+      render.renderProgram(document.getElementById('programList'), app.program, {
+        selectedId: app.selectedId,
+        activeId: null,
+        failedId: null,
+        editable: true
+      });
+      syncControls();
+      render.showFeedback('목표에 도착했어요!', 'success');
+      render.announce(`목표에 도착했어요. 별 ${stars}개를 받았어요.`);
+
+      clearWinTimer();
+      app.winTimer = global.setTimeout(() => {
+        if (app.mode !== 'finished' || !app.level) return;
+        showWinDialog(stars, blocks);
+      }, 500);
+      return;
+    }
+
+    app.failedId = app.activeId;
+    const maze = document.getElementById('maze');
+    if (maze) {
+      render.updateMaze(maze, app.state);
+      if (state.status === 'collision') {
+        maze.classList.remove('is-shaking');
+        void maze.offsetWidth;
+        maze.classList.add('is-shaking');
+      }
+    }
+
+    const message = failureMessage(state.status);
+    render.showFeedback(message, 'error');
+    render.renderProgram(document.getElementById('programList'), app.program, {
+      selectedId: app.selectedId,
+      activeId: app.activeId,
+      failedId: app.failedId,
+      editable: true
+    });
+    syncControls();
+    render.announce(message);
+  }
+
+  function calcStars(blocks, level) {
+    if (blocks <= level.referenceSolution.length) return 3;
+    if (blocks <= level.maxBlocks) return 2;
+    return 1;
+  }
+
+  function showWinDialog(stars, blocks) {
+    if (!app.level) return;
+    const record = app.data.progress[app.level.id];
+    render.showWinDialog({
+      stars,
+      blocks,
+      bestBlocks: record.bestBlocks,
+      optimal: app.level.referenceSolution.length,
+      hasNext: app.levelIndex < LEVELS.length - 1,
+      isFinal: app.levelIndex === LEVELS.length - 1
+    });
+  }
+
+  function failureMessage(status) {
+    switch (status) {
+      case 'collision':
+        return '벽에 부딪혔어요! 빨간색으로 표시된 블록을 확인해 보세요.';
+      case 'outOfBounds':
+        return '미로 밖으로 나갔어요. 방향을 확인해 보세요.';
+      case 'stepLimit':
+        return '명령이 너무 많아요. 더 짧은 경로를 찾아보세요.';
+      case 'incomplete':
+        return '명령이 끝났지만 목표에 도착하지 못했어요. 블록을 더 추가해 보세요.';
+      default:
+        return '다시 시도해 보세요.';
+    }
+  }
+
+  function resetRun(options = {}) {
+    clearRunTimer();
+    clearWinTimer();
+
+    app.run = null;
+    app.activeId = null;
+    app.failedId = null;
+    app.mode = 'idle';
+
+    if (!app.level) return;
+
+    app.state = executor.createState(app.level);
+    const maze = document.getElementById('maze');
+    if (maze) {
+      maze.classList.remove('is-shaking');
+      render.updateMaze(maze, app.state);
+    }
+    render.updateSummary(document.getElementById('mazeSummary'), app.level, app.state);
+    render.renderProgram(document.getElementById('programList'), app.program, {
+      selectedId: app.selectedId,
+      activeId: null,
+      failedId: null,
+      editable: true
+    });
+    render.clearFeedback();
+    syncControls();
+
+    if (!options.silent) render.announce('처음 상태로 돌아왔어요.');
+  }
+
+  function retryLevel() {
+    render.closeWinDialog();
+    resetRun({ silent: true });
+    render.focusLevelHeading();
+    render.announce('같은 레벨을 다시 시작해요.');
+  }
+
+  function goNextLevel() {
+    render.closeWinDialog();
+    if (app.levelIndex < LEVELS.length - 1) {
+      enterLevel(app.levelIndex + 1);
+    } else {
+      showLevelSelect();
+    }
+  }
+
+  function syncControls() {
+    const runBtn = document.querySelector('[data-action="run"]');
+    if (!runBtn) return;
+
+    const editing = app.mode === 'idle' || app.mode === 'finished';
+
+    runBtn.disabled = app.mode === 'running';
+    const label = runBtn.querySelector('.run-label');
+    if (label) {
+      label.textContent = app.mode === 'paused' ? '계속' : '실행';
+    }
+
+    const pauseBtn = document.querySelector('[data-action="pause"]');
+    const stepBtn = document.querySelector('[data-action="step"]');
+    const resetBtn = document.querySelector('[data-action="reset"]');
+
+    if (pauseBtn) pauseBtn.disabled = app.mode !== 'running';
+    if (stepBtn) stepBtn.disabled = app.mode === 'running';
+    if (resetBtn) resetBtn.disabled = app.mode === 'idle';
+
+    document.querySelectorAll('.palette [data-action="add-block"]').forEach((el) => {
+      el.disabled = !editing;
+    });
+  }
+
+  function updateStarTotal() {
+    const total = storage.totalStars(app.data, LEVELS);
+    const max = LEVELS.length * 3;
+    starTotalEl.textContent = `⭐ ${total}/${max}`;
+    starTotalEl.setAttribute('aria-label', `별 ${total}개, 전체 ${max}개`);
+  }
+
+  function applySpeed() {
+    const maze = document.getElementById('maze');
+    if (!maze) return;
+    const stepMs = 300 / app.speed;
+    maze.style.setProperty('--move-ms', `${Math.min(180, stepMs * 0.6)}ms`);
+  }
+
+  function clearRunTimer() {
+    if (app.timer) {
+      global.clearTimeout(app.timer);
+      app.timer = null;
+    }
+  }
+
+  function clearWinTimer() {
+    if (app.winTimer) {
+      global.clearTimeout(app.winTimer);
+      app.winTimer = null;
+    }
+  }
+
+  function isTerminal(status) {
+    return status !== 'running';
+  }
+
+  function blockLabel(type) {
+    return {
+      move: '앞으로',
+      turnLeft: '왼쪽으로',
+      turnRight: '오른쪽으로',
+      repeat: '반복'
+    }[type] || type;
+  }
+
+  init();
+})(typeof globalThis !== 'undefined' ? globalThis : this);
