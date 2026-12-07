@@ -287,7 +287,7 @@ button:disabled {
   margin-top: 20px;
 }
 
-.updates-btn {
+.btn.ghost.updates-btn {
   border-color: rgba(255, 255, 255, 0.25);
   color: #e2e8f0;
 }
@@ -353,7 +353,7 @@ button:disabled {
   margin-bottom: 14px;
 }
 
-.back-btn {
+.btn.ghost.back-btn {
   justify-self: start;
   border-color: rgba(255, 255, 255, 0.2);
   color: #e2e8f0;
