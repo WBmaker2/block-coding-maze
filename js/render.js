@@ -1,0 +1,507 @@
+(function (global) {
+  'use strict';
+
+  const DIR_NAME = { N: '북쪽', E: '동쪽', S: '남쪽', W: '서쪽' };
+  const DIR_DEG = { N: 0, E: 90, S: 180, W: 270 };
+  const DIR_DELTA = {
+    N: [0, -1],
+    E: [1, 0],
+    S: [0, 1],
+    W: [-1, 0]
+  };
+
+  const BLOCK_META = {
+    move: { label: '앞으로', icon: '↑', className: 'block-move' },
+    turnLeft: { label: '왼쪽으로', icon: '↰', className: 'block-turn-left' },
+    turnRight: { label: '오른쪽으로', icon: '↱', className: 'block-turn-right' },
+    repeat: { label: '반복', icon: '⟳', className: 'block-repeat' }
+  };
+
+  let announceTimer = null;
+
+  function escapeHtml(value) {
+    return String(value)
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;')
+      .replaceAll("'", '&#39;');
+  }
+
+  function directionName(dir) {
+    return DIR_NAME[dir] || dir;
+  }
+
+  function wallDistance(grid, x, y, dir) {
+    const [dx, dy] = DIR_DELTA[dir] || [0, 0];
+    let distance = 0;
+    let cx = x;
+    let cy = y;
+
+    while (true) {
+      cx += dx;
+      cy += dy;
+      if (cy < 0 || cy >= grid.length) break;
+      if (cx < 0 || cx >= grid[0].length) break;
+      if (grid[cy][cx] === '#') break;
+      distance += 1;
+    }
+
+    return distance;
+  }
+
+  function describeState(level, state) {
+    const distance = wallDistance(state.grid, state.x, state.y, state.dir);
+    return `캐릭터는 ${state.y + 1}행 ${state.x + 1}열, ${directionName(state.dir)}을 보고 있어요. 앞쪽 벽까지 ${distance}칸.`;
+  }
+
+  function describeMaze(level) {
+    let goal = null;
+    level.grid.forEach((row, y) => {
+      const x = row.indexOf('G');
+      if (x !== -1) goal = { x, y };
+    });
+
+    return `${level.grid.length}행 ${level.grid[0].length}열 미로. 시작은 ${level.start.y + 1}행 ${level.start.x + 1}열, 목표는 ${goal.y + 1}행 ${goal.x + 1}열.`;
+  }
+
+  function starsText(stars) {
+    const safe = Math.max(0, Math.min(3, Number(stars) || 0));
+    return '★'.repeat(safe) + '☆'.repeat(3 - safe);
+  }
+
+  function blockMeta(type) {
+    return BLOCK_META[type] || {
+      label: type,
+      icon: '?',
+      className: 'block-unknown'
+    };
+  }
+
+  function renderMaze(level, state) {
+    const maze = document.createElement('div');
+    maze.id = 'maze';
+    maze.className = 'maze';
+    maze.style.setProperty('--cols', String(level.grid[0].length));
+    maze.style.setProperty('--rows', String(level.grid.length));
+    maze.setAttribute('role', 'img');
+    maze.setAttribute('aria-label', describeMaze(level));
+
+    level.grid.forEach((row, y) => {
+      [...row].forEach((char, x) => {
+        const cell = document.createElement('div');
+        cell.className = `cell ${char === '#' ? 'wall' : 'path'}`;
+        if (char === 'S') cell.classList.add('start');
+        if (char === 'G') {
+          cell.classList.add('goal');
+          const mark = document.createElement('span');
+          mark.className = 'goal-mark';
+          mark.setAttribute('aria-hidden', 'true');
+          mark.textContent = '★';
+          cell.append(mark);
+        }
+        cell.dataset.x = String(x);
+        cell.dataset.y = String(y);
+        maze.append(cell);
+      });
+    });
+
+    const character = document.createElement('div');
+    character.className = 'character';
+    character.setAttribute('aria-hidden', 'true');
+    character.dataset.dir = state.dir;
+    character.style.setProperty('--x', String(state.x));
+    character.style.setProperty('--y', String(state.y));
+    character.style.setProperty('--rot', `${DIR_DEG[state.dir] || 0}deg`);
+    maze.append(character);
+
+    return maze;
+  }
+
+  function updateMaze(mazeEl, state) {
+    const character = mazeEl.querySelector('.character');
+    if (!character) return;
+
+    character.style.setProperty('--x', String(state.x));
+    character.style.setProperty('--y', String(state.y));
+    character.style.setProperty('--rot', `${DIR_DEG[state.dir] || 0}deg`);
+    character.dataset.dir = state.dir;
+    mazeEl.dataset.status = state.status;
+  }
+
+  function updateSummary(el, level, state) {
+    if (!el) return;
+    el.textContent = describeState(level, state);
+  }
+
+  function renderLevelSelect(root, { levels, data }) {
+    const cleared = levels.filter(
+      (level) => data.progress[level.id]?.cleared
+    ).length;
+    const totalStars = levels.reduce(
+      (sum, level) => sum + (data.progress[level.id]?.stars || 0),
+      0
+    );
+
+    const unlockedFlags = levels.map(
+      (level, index) => index === 0
+        || Boolean(data.progress[levels[index - 1].id]?.cleared)
+    );
+    const nextIndex = levels.findIndex(
+      (level, index) => unlockedFlags[index] && !data.progress[level.id]?.cleared
+    );
+
+    const cards = levels.map((level, index) => {
+      const unlocked = unlockedFlags[index];
+      const record = data.progress[level.id];
+      const stars = record?.stars || 0;
+      const clearedClass = record?.cleared ? ' is-cleared' : '';
+      const lockedClass = unlocked ? '' : ' is-locked';
+      const pulseClass = index === nextIndex ? ' btn-pulse' : '';
+      const aria = unlocked
+        ? `레벨 ${index + 1}, ${level.title}, ${level.concept}, 별 ${stars}개`
+        : `레벨 ${index + 1}, 잠김. 레벨 ${index}을 먼저 클리어하세요.`;
+      const lock = unlocked
+        ? ''
+        : '<span class="level-lock" aria-hidden="true">🔒</span>';
+      const badge = record?.cleared
+        ? '<span class="level-badge">완료</span>'
+        : '';
+
+      return `
+        <button type="button" class="level-card${clearedClass}${lockedClass}${pulseClass}"
+          ${unlocked ? `data-action="select-level" data-index="${index}"` : 'disabled'}
+          aria-label="${escapeHtml(aria)}">
+          <span class="level-card-top">
+            <span class="level-no">${String(index + 1).padStart(2, '0')}</span>
+            ${badge}${lock}
+          </span>
+          <span class="level-card-title">${escapeHtml(level.title)}</span>
+          <span class="level-card-concept">${escapeHtml(level.concept)}</span>
+          <span class="level-card-stars" aria-hidden="true">${starsText(stars)}</span>
+        </button>
+      `;
+    }).join('');
+
+    root.innerHTML = `
+      <section class="level-select" aria-labelledby="levelSelectTitle">
+        <div class="level-select-head">
+          <div>
+            <p class="eyebrow">블록을 조립해 미로를 탈출해요</p>
+            <h2 id="levelSelectTitle" tabindex="-1">레벨 선택</h2>
+            <p class="level-select-sub">이전 레벨을 깨면 다음 레벨이 열려요.</p>
+          </div>
+          <div class="progress-pill" aria-label="클리어 ${cleared}개, 전체 ${levels.length}개">
+            클리어 <strong>${cleared}</strong>/${levels.length}
+            <span class="progress-stars" aria-hidden="true">⭐ ${totalStars}/${levels.length * 3}</span>
+          </div>
+        </div>
+        <div class="level-grid">${cards}</div>
+        <div class="level-select-foot">
+          <button type="button" class="btn ghost updates-btn" data-action="show-updates">업데이트 내역</button>
+        </div>
+      </section>
+    `;
+  }
+
+  function focusLevelSelect() {
+    const heading = document.getElementById('levelSelectTitle');
+    if (heading) heading.focus();
+  }
+
+  function focusLevelHeading() {
+    const heading = document.getElementById('levelHeading');
+    if (heading) heading.focus();
+  }
+
+  function renderGame(root, { level, index, program, state, data, selectedId }) {
+    const record = data.progress[level.id];
+    const stars = record?.stars || 0;
+    const speed = Number(data.settings.speed) || 1;
+
+    const palette = level.allowedBlocks.map((type) => {
+      const meta = blockMeta(type);
+      return `
+        <button type="button" class="block-btn ${meta.className}" data-action="add-block" data-type="${type}">
+          <span class="block-icon" aria-hidden="true">${meta.icon}</span>
+          <span>${meta.label}</span>
+        </button>
+      `;
+    }).join('');
+
+    root.innerHTML = `
+      <section class="game-screen" aria-labelledby="levelHeading">
+        <div class="game-topbar">
+          <button type="button" class="btn ghost back-btn" data-action="home">← 레벨 선택</button>
+          <div class="level-heading">
+            <p class="level-kicker">레벨 ${String(index + 1).padStart(2, '0')} · ${escapeHtml(level.concept)}</p>
+            <h2 id="levelHeading" tabindex="-1">${escapeHtml(level.title)}</h2>
+          </div>
+          <p class="level-stars" aria-label="이 레벨 최고 별 ${stars}개">${starsText(stars)}</p>
+        </div>
+        <p class="teaching"><span class="teaching-label">배움</span> ${escapeHtml(level.teaching)}</p>
+        <div class="game-layout">
+          <aside class="panel palette-panel" aria-labelledby="paletteTitle">
+            <h3 id="paletteTitle">블록</h3>
+            <p class="panel-help">선택한 블록 뒤에 추가돼요.</p>
+            <div class="palette">${palette}</div>
+            <p class="hint"><strong>힌트</strong> ${escapeHtml(level.hint)}</p>
+          </aside>
+          <section class="panel program-panel" aria-labelledby="programTitle">
+            <div class="panel-head">
+              <h3 id="programTitle">내 프로그램</h3>
+              <p class="block-count">
+                <strong id="blockCount" aria-live="polite">${program.length}</strong>개
+                <span class="target">3별 목표 ${level.referenceSolution.length}개</span>
+              </p>
+            </div>
+            <p class="program-empty" id="programEmpty">블록을 눌러 프로그램을 만들어 보세요.</p>
+            <ol id="programList" class="program-list" aria-label="내 프로그램 블록"></ol>
+            <p class="program-help">블록을 선택하고 <kbd>Alt</kbd>+<kbd>↑</kbd>/<kbd>↓</kbd>로 순서를 바꿔요. <kbd>Delete</kbd>로 지워요.</p>
+            <div class="controls" role="group" aria-label="실행 제어">
+              <button type="button" class="btn primary" data-action="run"><span aria-hidden="true">▶</span> <span class="run-label">실행</span></button>
+              <button type="button" class="btn" data-action="pause" disabled><span aria-hidden="true">⏸</span> 일시정지</button>
+              <button type="button" class="btn" data-action="step"><span aria-hidden="true">⏭</span> 한 단계</button>
+              <button type="button" class="btn ghost" data-action="reset" disabled><span aria-hidden="true">↺</span> 처음으로</button>
+            </div>
+            <label class="speed-control">속도
+              <select id="speedSelect">
+                <option value="0.5">0.5×</option>
+                <option value="1">1×</option>
+                <option value="2">2×</option>
+                <option value="4">4×</option>
+              </select>
+            </label>
+          </section>
+          <section class="panel maze-panel" aria-labelledby="mazeTitle">
+            <h3 id="mazeTitle" class="sr-only">미로</h3>
+            <div class="maze-wrap" id="mazeWrap"></div>
+            <p id="mazeSummary" class="sr-only"></p>
+            <div id="feedback" class="feedback" role="status" hidden></div>
+            <p class="maze-caption">캐릭터가 목표 ★에 도착하면 탈출!</p>
+          </section>
+        </div>
+      </section>
+    `;
+
+    const mazeWrap = root.querySelector('#mazeWrap');
+    mazeWrap.append(renderMaze(level, state));
+
+    const speedSelect = root.querySelector('#speedSelect');
+    if (speedSelect) speedSelect.value = String(speed);
+
+    renderProgram(root.querySelector('#programList'), program, {
+      selectedId,
+      activeId: null,
+      failedId: null,
+      editable: true
+    });
+    updateSummary(root.querySelector('#mazeSummary'), level, state);
+  }
+
+  function renderProgram(listEl, program, options = {}) {
+    if (!listEl) return;
+
+    const {
+      selectedId = null,
+      activeId = null,
+      failedId = null,
+      editable = true
+    } = options;
+
+    listEl.innerHTML = '';
+
+    const empty = document.getElementById('programEmpty');
+    const count = document.getElementById('blockCount');
+    if (count) count.textContent = String(program.length);
+    if (empty) empty.hidden = program.length > 0;
+    listEl.hidden = program.length === 0;
+
+    program.forEach((node, index) => {
+      const meta = blockMeta(node.type);
+      const li = document.createElement('li');
+      li.className = 'program-item';
+      li.dataset.id = node.id;
+      li.dataset.action = 'select-block';
+      li.tabIndex = 0;
+
+      const selectedText = node.id === selectedId ? ', 선택됨' : '';
+      li.setAttribute(
+        'aria-label',
+        `${index + 1}번째 블록, ${meta.label}${selectedText}`
+      );
+
+      if (node.id === selectedId) li.classList.add('is-selected');
+      if (node.id === activeId) li.classList.add('is-active');
+      if (node.id === failedId) li.classList.add('is-failed');
+      if (!editable) li.classList.add('is-readonly');
+
+      li.innerHTML = `
+        <span class="block-index" aria-hidden="true">${index + 1}</span>
+        <span class="program-block ${meta.className}">
+          <span aria-hidden="true">${meta.icon}</span> ${meta.label}
+        </span>
+        <span class="item-actions">
+          <button type="button" class="icon-btn" data-action="move-up" data-id="${node.id}" aria-label="${meta.label} 블록 위로 이동" ${editable && index > 0 ? '' : 'disabled'}>↑</button>
+          <button type="button" class="icon-btn" data-action="move-down" data-id="${node.id}" aria-label="${meta.label} 블록 아래로 이동" ${editable && index < program.length - 1 ? '' : 'disabled'}>↓</button>
+          <button type="button" class="icon-btn danger" data-action="delete-block" data-id="${node.id}" aria-label="${meta.label} 블록 삭제" ${editable ? '' : 'disabled'}>×</button>
+        </span>
+      `;
+
+      listEl.append(li);
+    });
+
+    const active = listEl.querySelector('.is-active');
+    if (active) {
+      const reduced = global.matchMedia
+        && global.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      active.scrollIntoView({
+        block: 'nearest',
+        behavior: reduced ? 'auto' : 'smooth'
+      });
+    }
+  }
+
+  function updateLevelStars(el, stars) {
+    if (!el) return;
+    el.textContent = starsText(stars);
+    el.setAttribute('aria-label', `이 레벨 최고 별 ${stars}개`);
+  }
+
+  function showFeedback(message, type = 'info') {
+    const el = document.getElementById('feedback');
+    if (!el) return;
+    el.textContent = message;
+    el.className = `feedback is-${type}`;
+    el.hidden = false;
+  }
+
+  function clearFeedback() {
+    const el = document.getElementById('feedback');
+    if (!el) return;
+    el.textContent = '';
+    el.className = 'feedback';
+    el.hidden = true;
+  }
+
+  function announce(message) {
+    const live = document.getElementById('liveRegion');
+    if (!live) return;
+
+    if (announceTimer) global.clearTimeout(announceTimer);
+    live.textContent = '';
+    announceTimer = global.setTimeout(() => {
+      live.textContent = message;
+      announceTimer = null;
+    }, 30);
+  }
+
+  function showWinDialog({ stars, blocks, bestBlocks, optimal, hasNext, isFinal }) {
+    closeWinDialog();
+
+    const dialog = document.createElement('dialog');
+    dialog.id = 'winDialog';
+    dialog.className = 'win-dialog';
+    dialog.setAttribute('aria-labelledby', 'winTitle');
+
+    const message = stars >= 3
+      ? '완벽해요! 최소 블록으로 탈출했어요.'
+      : stars === 2
+        ? `좋아요! 3별 목표는 ${optimal}개 이하예요.`
+        : '탈출 성공! 블록 수를 줄이면 별을 더 받을 수 있어요.';
+    const nextLabel = hasNext ? '다음 레벨 →' : '레벨 선택으로';
+
+    dialog.innerHTML = `
+      <div class="win-card">
+        <p class="win-kicker">${isFinal ? '모든 레벨 클리어' : '레벨 클리어'}</p>
+        <h2 id="winTitle">탈출 성공!</h2>
+        <p class="win-stars" aria-label="별 ${stars}개, 3개 중">${starsText(stars)}</p>
+        <dl class="win-stats">
+          <div><dt>사용한 블록</dt><dd>${blocks}개</dd></div>
+          <div><dt>최고 기록</dt><dd>${bestBlocks}개</dd></div>
+          <div><dt>3별 목표</dt><dd>${optimal}개 이하</dd></div>
+        </dl>
+        <p class="win-message">${message}</p>
+        <div class="win-actions">
+          <button type="button" class="btn primary btn-pulse" data-action="next-level" autofocus>${nextLabel}</button>
+          <button type="button" class="btn" data-action="retry">다시 풀기</button>
+          <button type="button" class="btn ghost" data-action="home">레벨 선택</button>
+        </div>
+      </div>
+    `;
+
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove());
+    dialog.showModal();
+  }
+
+  function closeWinDialog() {
+    const dialog = document.getElementById('winDialog');
+    if (dialog && dialog.open) dialog.close();
+    if (dialog) dialog.remove();
+  }
+
+  function showUpdatesDialog(updates) {
+    closeUpdatesDialog();
+
+    const dialog = document.createElement('dialog');
+    dialog.id = 'updatesDialog';
+    dialog.className = 'win-dialog updates-dialog';
+    dialog.setAttribute('aria-labelledby', 'updatesTitle');
+
+    const sections = (updates || []).map((entry) => `
+      <section class="update-entry">
+        <h3>${escapeHtml(entry.date)}</h3>
+        <ul>${entry.items.map((item) => `<li>${escapeHtml(item)}</li>`).join('')}</ul>
+      </section>
+    `).join('') || '<p class="update-empty">아직 업데이트 내역이 없어요.</p>';
+
+    dialog.innerHTML = `
+      <div class="win-card updates-card">
+        <p class="win-kicker">업데이트 내역</p>
+        <h2 id="updatesTitle">이렇게 발전했어요</h2>
+        <div class="updates-list">${sections}</div>
+        <div class="win-actions">
+          <button type="button" class="btn primary" data-action="close-updates" autofocus>닫기</button>
+        </div>
+      </div>
+    `;
+
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove());
+    dialog.showModal();
+  }
+
+  function closeUpdatesDialog() {
+    const dialog = document.getElementById('updatesDialog');
+    if (dialog && dialog.open) dialog.close();
+    if (dialog) dialog.remove();
+  }
+
+  const api = {
+    directionName,
+    wallDistance,
+    describeState,
+    describeMaze,
+    starsText,
+    renderMaze,
+    updateMaze,
+    updateSummary,
+    renderLevelSelect,
+    focusLevelSelect,
+    focusLevelHeading,
+    renderGame,
+    renderProgram,
+    updateLevelStars,
+    showFeedback,
+    clearFeedback,
+    announce,
+    showWinDialog,
+    closeWinDialog,
+    showUpdatesDialog,
+    closeUpdatesDialog
+  };
+
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else (global.BlockMaze = global.BlockMaze || {}).render = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
