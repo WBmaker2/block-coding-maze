@@ -206,7 +206,7 @@
     el.textContent = describeState(level, state);
   }
 
-  function renderLevelSelect(root, { levels, data, customLevels = [] }) {
+  function renderLevelSelect(root, { levels, data, customLevels = [], resume = null }) {
     const cleared = levels.filter(
       (level) => data.progress[level.id]?.cleared
     ).length;
@@ -312,6 +312,13 @@
             <span class="progress-stars" aria-hidden="true">⭐ ${totalStars}/${levels.length * 3}</span>
           </div>
         </div>
+        ${resume ? `
+          <div class="resume-row">
+            <button type="button" class="btn primary resume-btn" data-action="resume-level" aria-label="${escapeHtml(resume.title)} 이어하기">
+              ▶ 이어하기: ${escapeHtml(resume.title)}
+            </button>
+          </div>
+        ` : ''}
         <div class="level-grid">${cards}</div>
         ${customSection}
         <div class="level-select-foot">
@@ -319,6 +326,7 @@
             <button type="button" class="btn primary" data-action="start-editor">＋ 미로 만들기</button>
             <button type="button" class="btn" data-action="import-level">가져오기</button>
             <button type="button" class="btn ghost updates-btn" data-action="show-updates">업데이트 내역</button>
+            <button type="button" class="btn ghost" data-action="reset-progress">진행도 초기화</button>
           </div>
         </div>
       </section>

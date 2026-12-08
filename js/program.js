@@ -2,6 +2,8 @@
   'use strict';
 
   const MAX_REPEAT_COUNT = 99;
+  const MAX_PROGRAM_DEPTH = 5;
+  const MAX_PROGRAM_NODES = 200;
 
   let nextIdValue = 0;
 
@@ -221,9 +223,38 @@
     });
   }
 
+  function sanitizeProgram(nodes, depth = 0, budget = { left: MAX_PROGRAM_NODES }) {
+    if (!Array.isArray(nodes) || depth > MAX_PROGRAM_DEPTH) return [];
+
+    const out = [];
+    for (const node of nodes) {
+      if (budget.left <= 0) break;
+      if (!node || typeof node !== 'object') continue;
+
+      if (node.type === 'move' || node.type === 'turnLeft' || node.type === 'turnRight') {
+        out.push(createBlock(node.type));
+        budget.left -= 1;
+      } else if (node.type === 'repeat' && depth < MAX_PROGRAM_DEPTH) {
+        const block = createBlock('repeat');
+        block.count = clampRepeatCount(node.count);
+        block.children = sanitizeProgram(node.children, depth + 1, budget);
+        out.push(block);
+        budget.left -= 1;
+      } else if (node.type === 'if') {
+        const block = createBlock('if');
+        block.children = sanitizeProgram(node.children, depth, budget);
+        block.elseChildren = sanitizeProgram(node.elseChildren, depth, budget);
+        out.push(block);
+        budget.left -= 1;
+      }
+    }
+    return out;
+  }
+
   const api = {
     nextId,
     createBlock,
+    sanitizeProgram,
     addBlock,
     removeBlock,
     moveBlock,

@@ -318,6 +318,26 @@ button:disabled {
   margin-top: 20px;
 }
 
+.level-select-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.resume-row {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 18px;
+}
+
+.resume-btn {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .btn.ghost.updates-btn {
   border-color: rgba(255, 255, 255, 0.25);
   color: #e2e8f0;

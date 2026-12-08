@@ -199,3 +199,41 @@ test('_resetMemory는 진행도와 커스텀 레벨 메모리를 모두 비운�
   assert.deepEqual(storage.loadCustomLevels(), []);
   assert.deepEqual(storage.load().progress, {});
 });
+
+test('이어하기 정보를 저장하고 불러온다', () => {
+  reset();
+  installMockLocalStorage();
+
+  const resume = {
+    levelId: 'l01',
+    program: [{ id: 'b_1', type: 'move' }],
+    updatedAt: 1
+  };
+  assert.equal(storage.saveResume(resume), true);
+  assert.deepEqual(storage.loadResume(), resume);
+
+  storage.clearResume();
+  assert.equal(storage.loadResume(), null);
+});
+
+test('localStorage가 막히면 이어하기 정보를 메모리에 보관한다', () => {
+  reset();
+  global.localStorage = {
+    getItem() {
+      throw new Error('blocked');
+    },
+    setItem() {
+      throw new Error('blocked');
+    },
+    removeItem() {
+      throw new Error('blocked');
+    }
+  };
+
+  const resume = { levelId: 'l02', program: [] };
+  assert.equal(storage.saveResume(resume), false);
+  assert.deepEqual(storage.loadResume(), resume);
+
+  storage._resetMemory();
+  assert.equal(storage.loadResume(), null);
+});

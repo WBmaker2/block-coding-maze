@@ -11,7 +11,8 @@ const {
   insertBlock,
   moveBlockTo,
   updateRepeatCount,
-  maxRepeatDepth
+  maxRepeatDepth,
+  sanitizeProgram
 } = require('../js/program.js');
 
 test('addBlock은 원본을 바꾸지 않고 블록을 추가한다', () => {
@@ -525,4 +526,55 @@ test('moveBlockTo는 원본 프로그램을 바꾸지 않는다', () => {
   assert.equal(program[1].children.length, 0);
   assert.equal(next[0].children[0].id, 'm1');
   assert.notEqual(next[0], program[1]);
+});
+
+test('sanitizeProgram은 유효한 프로그램을 새 블록으로 복원한다', () => {
+  const input = [
+    { id: 'x1', type: 'move' },
+    { id: 'x2', type: 'repeat', count: 3, children: [{ id: 'x3', type: 'turnLeft' }] },
+    {
+      id: 'x4',
+      type: 'if',
+      children: [{ id: 'x5', type: 'move' }],
+      elseChildren: [{ id: 'x6', type: 'turnRight' }]
+    }
+  ];
+
+  const out = sanitizeProgram(input);
+  assert.deepEqual(out.map((node) => node.type), ['move', 'repeat', 'if']);
+  assert.equal(out[1].count, 3);
+  assert.equal(out[1].children[0].type, 'turnLeft');
+  assert.equal(out[2].children[0].type, 'move');
+  assert.equal(out[2].elseChildren[0].type, 'turnRight');
+  assert.notEqual(out[0].id, 'x1');
+});
+
+test('sanitizeProgram은 알 수 없는 블록과 잘못된 값을 걸러낸다', () => {
+  const out = sanitizeProgram([
+    { id: 'a', type: 'move' },
+    { id: 'b', type: 'hack' },
+    null,
+    { id: 'c', type: 'repeat', count: 500, children: [{ id: 'd', type: 'move' }] },
+    { id: 'e', type: 'repeat', count: -3, children: [] }
+  ]);
+
+  assert.deepEqual(out.map((node) => node.type), ['move', 'repeat', 'repeat']);
+  assert.equal(out[1].count, 99);
+  assert.equal(out[2].count, 0);
+  assert.deepEqual(sanitizeProgram('nope'), []);
+});
+
+test('sanitizeProgram은 5단계보다 깊은 반복을 자른다', () => {
+  let node = { id: 'leaf', type: 'move' };
+  for (let i = 0; i < 6; i += 1) {
+    node = { id: `r${i}`, type: 'repeat', count: 1, children: [node] };
+  }
+
+  let depth = 0;
+  let current = sanitizeProgram([node])[0];
+  while (current && current.type === 'repeat') {
+    depth += 1;
+    current = current.children[0];
+  }
+  assert.equal(depth, 5);
 });

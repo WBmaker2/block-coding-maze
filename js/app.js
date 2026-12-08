@@ -90,31 +90,117 @@
     render.renderLevelSelect(screenEl, {
       levels: LEVELS,
       data: app.data,
-      customLevels: app.customLevels
+      customLevels: app.customLevels,
+      resume: resumeInfo()
     });
     render.focusLevelSelect();
   }
 
-  function enterLevel(index) {
+  function resumeInfo() {
+    const resume = storage.loadResume();
+    if (!resume || typeof resume.levelId !== 'string') return null;
+
+    const index = LEVELS.findIndex((level) => level.id === resume.levelId);
+    if (index !== -1) {
+      return {
+        levelId: resume.levelId,
+        title: `레벨 ${String(index + 1).padStart(2, '0')} · ${LEVELS[index].title}`
+      };
+    }
+
+    const custom = app.customLevels.find(
+      (level) => level && level.id === resume.levelId
+    );
+    if (custom) {
+      return {
+        levelId: resume.levelId,
+        title: `내 미로 · ${custom.title || '내 미로'}`
+      };
+    }
+
+    storage.clearResume();
+    return null;
+  }
+
+  function resumeLevel() {
+    const resume = storage.loadResume();
+    if (!resume) {
+      render.announce('이어할 레벨이 없어요.');
+      return;
+    }
+
+    const program = Array.isArray(resume.program)
+      ? programLib.sanitizeProgram(resume.program)
+      : null;
+    const index = LEVELS.findIndex((level) => level.id === resume.levelId);
+
+    if (index !== -1) {
+      if (!storage.isUnlocked(app.data, LEVELS, index)) {
+        storage.clearResume();
+        render.announce('이 레벨은 아직 열려 있지 않아요.');
+        showLevelSelect();
+        return;
+      }
+      enterLevel(index, program);
+      return;
+    }
+
+    const custom = app.customLevels.find(
+      (level) => level && level.id === resume.levelId
+    );
+    if (custom) {
+      startCustomLevel(custom, program);
+      return;
+    }
+
+    storage.clearResume();
+    render.announce('이어할 레벨을 찾지 못했어요.');
+    showLevelSelect();
+  }
+
+  function persistResume() {
+    if (!app.level) return;
+    storage.saveResume({
+      levelId: app.level.id,
+      program: app.program,
+      updatedAt: Date.now()
+    });
+  }
+
+  function resetProgress() {
+    const ok = global.confirm(
+      '모든 레벨의 별점과 잠금 해제를 초기화할까요? 내가 만든 미로는 지워지지 않아요.'
+    );
+    if (!ok) return;
+
+    app.data = { ...app.data, progress: {} };
+    storage.save(app.data);
+    storage.clearResume();
+    showLevelSelect();
+    render.announce('진행도를 초기화했어요.');
+  }
+
+  function enterLevel(index, program = null) {
     if (!Number.isInteger(index) || index < 0 || index >= LEVELS.length) return;
     if (!storage.isUnlocked(app.data, LEVELS, index)) {
       render.announce('이전 레벨을 먼저 클리어해야 해요.');
       return;
     }
-    openLevel(LEVELS[index], index);
+    openLevel(LEVELS[index], index, { program });
   }
 
-  function startCustomLevel(level) {
+  function startCustomLevel(level, program = null) {
     if (!level) return;
     // 게임 화면·별점·성공 팝업이 같은 3별 목표를 쓰도록 여기서 한 번 정한다.
     openLevel(
       { ...level, optimalBlocks: level.optimalBlocks ?? level.maxBlocks ?? 1 },
-      -1
+      -1,
+      { program }
     );
     render.announce('내가 만든 미로를 시작해요.');
   }
 
-  function openLevel(level, index) {
+  function openLevel(level, index, { program = null } = {}) {
     clearRunTimer();
     clearWinTimer();
     render.closeWinDialog();
@@ -123,9 +209,11 @@
     app.view = 'game';
     app.levelIndex = index;
     app.level = level;
-    app.program = (level.starterProgram || []).map(
-      (type) => programLib.createBlock(type)
-    );
+    app.program = Array.isArray(program)
+      ? programLib.sanitizeProgram(program)
+      : (level.starterProgram || []).map(
+        (type) => programLib.createBlock(type)
+      );
     app.selectedId = null;
     app.selectedSlot = null;
     app.state = executor.createState(level);
@@ -150,6 +238,7 @@
 
     applySpeed();
     syncControls();
+    persistResume();
     render.focusLevelHeading();
   }
 
@@ -534,6 +623,12 @@
       case 'close-updates':
         render.closeUpdatesDialog();
         break;
+      case 'resume-level':
+        resumeLevel();
+        break;
+      case 'reset-progress':
+        resetProgress();
+        break;
       default:
         break;
     }
@@ -680,6 +775,7 @@
     app.program = next;
     app.selectedId = id;
     app.selectedSlot = null;
+    persistResume();
     renderEditor({ activeId: null, failedId: null, editable: true });
     focusBlock(id);
     render.announce('블록을 옮겼어요.');
@@ -736,6 +832,7 @@
     app.program = next;
     app.selectedId = block.id;
     app.selectedSlot = null;
+    persistResume();
 
     renderEditor({ activeId: null, failedId: null, editable: true });
     focusBlock(block.id);
@@ -783,6 +880,7 @@
 
     app.selectedId = id;
     app.selectedSlot = null;
+    persistResume();
     renderEditor({ activeId: null, failedId: null, editable: true });
     focusBlock(id);
     render.announce('블록 순서를 바꿨어요.');
@@ -795,6 +893,7 @@
     if (!location) return;
 
     app.program = programLib.removeBlock(app.program, id);
+    persistResume();
 
     const siblings = branchList(app.program, location.parentId, location.branch) || [];
     const neighbor = siblings[Math.min(location.index, siblings.length - 1)] || null;
@@ -828,6 +927,7 @@
     if (count < 0 || count > 99) return;
 
     app.program = programLib.updateRepeatCount(app.program, id, count);
+    persistResume();
     renderEditor({ activeId: null, failedId: null, editable: true });
     focusRepeatButton(id, delta < 0 ? 'repeat-dec' : 'repeat-inc');
     render.announce(`반복 횟수를 ${count}번으로 바꿨어요.`);
@@ -1041,6 +1141,7 @@
       const stars = calcStars(blocks, app.level);
       app.data = storage.recordResult(app.data, app.level.id, { stars, blocks });
       storage.save(app.data);
+      storage.clearResume();
       updateStarTotal();
       render.updateLevelStars(document.querySelector('.level-stars'), stars);
 

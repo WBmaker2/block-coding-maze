@@ -3,9 +3,11 @@
 
   const STORAGE_KEY = 'block-maze:v1';
   const CUSTOM_STORAGE_KEY = 'block-maze:custom:v1';
+  const RESUME_STORAGE_KEY = 'block-maze:resume:v1';
 
   let memory = null;
   let customMemory = null;
+  let resumeMemory = null;
 
   function defaultData() {
     return {
@@ -84,6 +86,7 @@
   function _resetMemory() {
     memory = null;
     customMemory = null;
+    resumeMemory = null;
   }
 
   function loadCustomLevels() {
@@ -128,9 +131,39 @@
     return next;
   }
 
+  function loadResume() {
+    try {
+      const raw = global.localStorage.getItem(RESUME_STORAGE_KEY);
+      if (!raw) return resumeMemory || null;
+
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object'
+        ? parsed
+        : (resumeMemory || null);
+    } catch (error) {
+      return resumeMemory || null;
+    }
+  }
+
+  function saveResume(resume) {
+    resumeMemory = resume || null;
+    try {
+      if (!resume) global.localStorage.removeItem(RESUME_STORAGE_KEY);
+      else global.localStorage.setItem(RESUME_STORAGE_KEY, JSON.stringify(resume));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function clearResume() {
+    return saveResume(null);
+  }
+
   const api = {
     STORAGE_KEY,
     CUSTOM_STORAGE_KEY,
+    RESUME_STORAGE_KEY,
     load,
     save,
     recordResult,
@@ -140,6 +173,9 @@
     saveCustomLevels,
     upsertCustomLevel,
     deleteCustomLevel,
+    loadResume,
+    saveResume,
+    clearResume,
     _resetMemory
   };
 
