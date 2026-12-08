@@ -1655,7 +1655,7 @@ kbd {
   }
 }
 
-/* 태블릿: 미로를 위에, 프로그램/팔레트를 아래에 */
+/* 태블릿: 미로를 위에, 팔레트/프로그램을 아래에 */
 @media (max-width: 1120px) {
   .level-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1665,7 +1665,7 @@ kbd {
     grid-template-columns: 1fr 1fr;
     grid-template-areas:
       "maze maze"
-      "program palette";
+      "palette program";
   }
 
   .maze-panel {
