@@ -14,6 +14,7 @@
   const ALLOWED_SPEEDS = [0.5, 1, 2, 4];
   const MAX_REPEAT_DEPTH = 5;
   const REPEAT_DEPTH_MESSAGE = '반복은 5번까지만 겹칠 수 있어요.';
+  const UNSAVED_DRAFT_MESSAGE = '만든 미로를 저장하지 않고 나갈까요?';
 
   const app = {
     view: 'levels',
@@ -33,6 +34,7 @@
     failedId: null,
     speed: 1,
     draft: null,
+    draftDirty: false,
     tool: 'wall',
     editingId: null,
     editorErrors: [],
@@ -75,6 +77,7 @@
     app.activeId = null;
     app.failedId = null;
     app.draft = null;
+    app.draftDirty = false;
     app.editingId = null;
     app.editorErrors = [];
     app.dragId = null;
@@ -128,6 +131,7 @@
     app.activeId = null;
     app.failedId = null;
     app.draft = null;
+    app.draftDirty = false;
     app.editingId = null;
     app.editorErrors = [];
     app.dragId = null;
@@ -163,12 +167,14 @@
     app.activeId = null;
     app.failedId = null;
     app.draft = draft || editorLib.createDraft();
+    app.draftDirty = false;
     app.editingId = editingId;
     app.tool = 'wall';
     app.editorErrors = [];
     app.dragId = null;
 
     renderDraftEditor();
+    render.focusEditorHeading();
     render.announce(editingId ? '저장한 미로를 고쳐요.' : '새 미로를 만들어요.');
   }
 
@@ -196,6 +202,7 @@
   function paintDraftCell(x, y) {
     if (!app.draft) return;
     app.draft = editorLib.paintCell(app.draft, x, y, app.tool);
+    app.draftDirty = true;
     renderDraftEditor();
     const el = screenEl.querySelector(
       `[data-action="paint-cell"][data-x="${x}"][data-y="${y}"]`
@@ -209,23 +216,21 @@
 
     if (field === 'title' || field === 'hint' || field === 'teaching') {
       app.draft[field] = target.value;
-      return;
-    }
-    if (field === 'dir') {
+    } else if (field === 'dir') {
       app.draft.start = { ...app.draft.start, dir: target.value };
-      return;
-    }
-    if (field === 'maxBlocks' || field === 'maxSteps') {
+    } else if (field === 'maxBlocks' || field === 'maxSteps') {
       const value = target.value === '' ? '' : Number(target.value);
       app.draft[field] = Number.isNaN(value) ? '' : value;
-      return;
-    }
-    if (field === 'allowedBlocks') {
+    } else if (field === 'allowedBlocks') {
       const blocks = new Set(app.draft.allowedBlocks || []);
       if (target.checked) blocks.add(target.value);
       else blocks.delete(target.value);
       app.draft.allowedBlocks = [...blocks];
+    } else {
+      return;
     }
+
+    app.draftDirty = true;
   }
 
   function checkDraft() {
@@ -404,6 +409,11 @@
     render.announce(`'${result.level.title}' 미로를 가져왔어요.`);
   }
 
+  function confirmLeaveEditor() {
+    if (app.view !== 'editor' || !app.draftDirty) return true;
+    return global.confirm(UNSAVED_DRAFT_MESSAGE);
+  }
+
   function onClick(event) {
     const target = event.target.closest('[data-action]');
     if (!target) return;
@@ -412,10 +422,10 @@
     switch (action) {
       case 'home':
         event.preventDefault();
-        showLevelSelect();
+        if (confirmLeaveEditor()) showLevelSelect();
         break;
       case 'back':
-        showLevelSelect();
+        if (confirmLeaveEditor()) showLevelSelect();
         break;
       case 'start-editor':
         openEditor();

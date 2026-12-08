@@ -238,6 +238,8 @@ test('renderEditor는 9×9 칸과 메타 입력, 동작 버튼을 그린다', ()
     assert.match(root.innerHTML, new RegExp(`data-action="${action}"`));
   }
 
+  assert.match(root.innerHTML, /id="editorTitle"[^>]*tabindex="-1"/);
+
   assert.match(root.innerHTML, /제목을 입력해 주세요\./);
   assert.match(root.innerHTML, /&lt;script&gt;/);
 });

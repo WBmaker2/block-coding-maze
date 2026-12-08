@@ -300,6 +300,11 @@
     if (heading) heading.focus();
   }
 
+  function focusEditorHeading() {
+    const heading = document.getElementById('editorTitle');
+    if (heading) heading.focus();
+  }
+
   function renderEditor(root, { draft, tool = 'wall', errors = [] } = {}) {
     if (!root || !draft) return;
 
@@ -907,6 +912,7 @@
     renderLevelSelect,
     focusLevelSelect,
     focusLevelHeading,
+    focusEditorHeading,
     renderEditor,
     renderGame,
     flattenRows,
