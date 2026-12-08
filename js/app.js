@@ -7,6 +7,7 @@
   const programLib = global.BlockMaze.program;
   const storage = global.BlockMaze.storage;
   const render = global.BlockMaze.render;
+  const editorLib = global.BlockMaze.editor;
 
   const screenEl = document.getElementById('screen');
   const starTotalEl = document.getElementById('starTotal');
@@ -15,8 +16,10 @@
   const REPEAT_DEPTH_MESSAGE = '반복은 5번까지만 겹칠 수 있어요.';
 
   const app = {
+    view: 'levels',
     levelIndex: 0,
     level: null,
+    customLevels: [],
     program: [],
     selectedId: null,
     selectedSlot: null,
@@ -28,7 +31,12 @@
     winTimer: null,
     activeId: null,
     failedId: null,
-    speed: 1
+    speed: 1,
+    draft: null,
+    tool: 'wall',
+    editingId: null,
+    editorErrors: [],
+    dragId: null
   };
 
   function init() {
@@ -38,6 +46,12 @@
     document.addEventListener('click', onClick);
     document.addEventListener('keydown', onKeyDown);
     document.addEventListener('change', onChange);
+    document.addEventListener('input', onInput);
+    document.addEventListener('dragstart', onDragStart);
+    document.addEventListener('dragover', onDragOver);
+    document.addEventListener('dragleave', onDragLeave);
+    document.addEventListener('drop', onDrop);
+    document.addEventListener('dragend', onDragEnd);
 
     updateStarTotal();
     showLevelSelect();
@@ -50,6 +64,7 @@
     render.closeWinDialog();
     render.closeUpdatesDialog();
 
+    app.view = 'levels';
     app.level = null;
     app.program = [];
     app.selectedId = null;
@@ -59,9 +74,18 @@
     app.run = null;
     app.activeId = null;
     app.failedId = null;
+    app.draft = null;
+    app.editingId = null;
+    app.editorErrors = [];
+    app.dragId = null;
+    app.customLevels = storage.loadCustomLevels();
 
     updateStarTotal();
-    render.renderLevelSelect(screenEl, { levels: LEVELS, data: app.data });
+    render.renderLevelSelect(screenEl, {
+      levels: LEVELS,
+      data: app.data,
+      customLevels: app.customLevels
+    });
     render.focusLevelSelect();
   }
 
@@ -71,26 +95,42 @@
       render.announce('이전 레벨을 먼저 클리어해야 해요.');
       return;
     }
+    openLevel(LEVELS[index], index);
+  }
 
+  function startCustomLevel(level) {
+    if (!level) return;
+    openLevel(level, -1);
+    render.announce('내가 만든 미로를 시작해요.');
+  }
+
+  function openLevel(level, index) {
     clearRunTimer();
     clearWinTimer();
     render.closeWinDialog();
     render.closeUpdatesDialog();
 
+    app.view = 'game';
     app.levelIndex = index;
-    app.level = LEVELS[index];
-    app.program = app.level.starterProgram.map((type) => programLib.createBlock(type));
+    app.level = level;
+    app.program = (level.starterProgram || []).map(
+      (type) => programLib.createBlock(type)
+    );
     app.selectedId = null;
     app.selectedSlot = null;
-    app.state = executor.createState(app.level);
+    app.state = executor.createState(level);
     app.mode = 'idle';
     app.run = null;
     app.activeId = null;
     app.failedId = null;
+    app.draft = null;
+    app.editingId = null;
+    app.editorErrors = [];
+    app.dragId = null;
 
     render.renderGame(screenEl, {
-      level: app.level,
-      index,
+      level,
+      index: index >= 0 ? index : null,
       program: app.program,
       state: app.state,
       data: app.data,
@@ -102,6 +142,264 @@
     render.focusLevelHeading();
   }
 
+  function openEditor({ draft, editingId = null } = {}) {
+    clearRunTimer();
+    clearWinTimer();
+    render.closeWinDialog();
+    render.closeUpdatesDialog();
+
+    app.view = 'editor';
+    app.level = null;
+    app.program = [];
+    app.selectedId = null;
+    app.selectedSlot = null;
+    app.state = null;
+    app.mode = 'idle';
+    app.run = null;
+    app.activeId = null;
+    app.failedId = null;
+    app.draft = draft || editorLib.createDraft();
+    app.editingId = editingId;
+    app.tool = 'wall';
+    app.editorErrors = [];
+    app.dragId = null;
+
+    renderDraftEditor();
+    render.announce(editingId ? '저장한 미로를 고쳐요.' : '새 미로를 만들어요.');
+  }
+
+  function renderDraftEditor() {
+    render.renderEditor(screenEl, {
+      draft: app.draft,
+      tool: app.tool,
+      errors: app.editorErrors
+    });
+  }
+
+  function focusAction(action) {
+    const el = screenEl.querySelector(`[data-action="${action}"]`);
+    if (el) el.focus();
+  }
+
+  function setTool(tool) {
+    if (!['wall', 'path', 'start', 'goal'].includes(tool)) return;
+    app.tool = tool;
+    renderDraftEditor();
+    const el = screenEl.querySelector(`[data-action="set-tool"][data-tool="${tool}"]`);
+    if (el) el.focus();
+  }
+
+  function paintDraftCell(x, y) {
+    if (!app.draft) return;
+    app.draft = editorLib.paintCell(app.draft, x, y, app.tool);
+    renderDraftEditor();
+    const el = screenEl.querySelector(
+      `[data-action="paint-cell"][data-x="${x}"][data-y="${y}"]`
+    );
+    if (el) el.focus();
+  }
+
+  function updateDraftField(target) {
+    if (!app.draft) return;
+    const field = target.dataset.field;
+
+    if (field === 'title' || field === 'hint' || field === 'teaching') {
+      app.draft[field] = target.value;
+      return;
+    }
+    if (field === 'dir') {
+      app.draft.start = { ...app.draft.start, dir: target.value };
+      return;
+    }
+    if (field === 'maxBlocks' || field === 'maxSteps') {
+      const value = target.value === '' ? '' : Number(target.value);
+      app.draft[field] = Number.isNaN(value) ? '' : value;
+      return;
+    }
+    if (field === 'allowedBlocks') {
+      const blocks = new Set(app.draft.allowedBlocks || []);
+      if (target.checked) blocks.add(target.value);
+      else blocks.delete(target.value);
+      app.draft.allowedBlocks = [...blocks];
+    }
+  }
+
+  function checkDraft() {
+    const result = editorLib.validateDraft(app.draft);
+    app.editorErrors = result.errors;
+    return result;
+  }
+
+  function showDraftErrors(result, verb) {
+    renderDraftEditor();
+    focusAction('validate-draft');
+    render.announce(`${verb} 수 없어요. ${result.errors[0]}`);
+  }
+
+  function validateDraftAction() {
+    if (!app.draft) return;
+    const result = checkDraft();
+    renderDraftEditor();
+    focusAction('validate-draft');
+    if (result.ok) {
+      render.announce('저장할 수 있는 미로예요.');
+    } else {
+      render.announce(`고칠 점이 ${result.errors.length}개 있어요. ${result.errors[0]}`);
+    }
+  }
+
+  function draftLevelId() {
+    return app.editingId || editorLib.newCustomId();
+  }
+
+  function saveDraft() {
+    if (!app.draft) return;
+    const result = checkDraft();
+    if (!result.ok) {
+      showDraftErrors(result, '저장할');
+      return;
+    }
+
+    const level = editorLib.draftToLevel(app.draft, draftLevelId());
+    storage.upsertCustomLevel(level);
+    showLevelSelect();
+    render.announce('미로를 저장했어요.');
+  }
+
+  function playDraft() {
+    if (!app.draft) return;
+    const result = checkDraft();
+    if (!result.ok) {
+      showDraftErrors(result, '플레이할');
+      return;
+    }
+
+    // 별점이 임시 id에 기록되지 않도록 플레이 전에 저장한다.
+    const level = editorLib.draftToLevel(app.draft, draftLevelId());
+    storage.upsertCustomLevel(level);
+    startCustomLevel(level);
+  }
+
+  function findCustomLevel(id) {
+    return (app.customLevels || []).find((level) => level && level.id === id) || null;
+  }
+
+  function playCustom(id) {
+    const level = findCustomLevel(id);
+    if (!level) return;
+    startCustomLevel(level);
+  }
+
+  function editCustom(id) {
+    const level = findCustomLevel(id);
+    if (!level) return;
+    openEditor({ draft: editorLib.levelToDraft(level), editingId: id });
+  }
+
+  function shareCustom(id) {
+    const level = findCustomLevel(id);
+    if (!level) return;
+    render.showShareDialog({
+      level,
+      json: editorLib.serializeLevel(level)
+    });
+  }
+
+  function deleteCustom(id) {
+    const level = findCustomLevel(id);
+    if (!level) return;
+    const title = level.title || '내 미로';
+    if (!global.confirm(`'${title}' 미로를 삭제할까요?`)) return;
+    app.customLevels = storage.deleteCustomLevel(id);
+    showLevelSelect();
+    render.announce('미로를 삭제했어요.');
+  }
+
+  function copyShareJson() {
+    const textarea = document.getElementById('shareJson');
+    if (!textarea) return;
+
+    const clipboard = global.navigator && global.navigator.clipboard;
+    if (clipboard && typeof clipboard.writeText === 'function') {
+      try {
+        clipboard.writeText(textarea.value).then(
+          () => render.announce('미로 JSON을 복사했어요.'),
+          () => selectShareJson(textarea)
+        );
+        return;
+      } catch (error) {
+        // fall back to selecting the text
+      }
+    }
+    selectShareJson(textarea);
+  }
+
+  function selectShareJson(textarea) {
+    textarea.focus();
+    textarea.select();
+    render.announce('복사가 어려우면 선택된 내용을 직접 복사해 주세요.');
+  }
+
+  function downloadShareJson() {
+    const textarea = document.getElementById('shareJson');
+    if (!textarea) return;
+
+    let title = 'block-maze';
+    try {
+      const parsed = JSON.parse(textarea.value);
+      if (parsed && typeof parsed.title === 'string' && parsed.title.trim()) {
+        title = parsed.title.trim();
+      }
+    } catch (error) {
+      // keep the default file name
+    }
+
+    const safeTitle = title.replace(/[\\/:*?"<>|]+/g, '-').slice(0, 40) || 'block-maze';
+    const blob = new global.Blob([textarea.value], { type: 'application/json' });
+    const url = global.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${safeTitle}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    global.setTimeout(() => global.URL.revokeObjectURL(url), 0);
+    render.announce('미로 파일을 내려받았어요.');
+  }
+
+  function readImportFile(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+
+    const reader = new global.FileReader();
+    reader.onload = () => {
+      const textarea = document.getElementById('importText');
+      if (textarea) textarea.value = String(reader.result || '');
+    };
+    reader.onerror = () => {
+      const errorEl = document.getElementById('importError');
+      if (errorEl) errorEl.textContent = '파일을 읽지 못했어요.';
+    };
+    reader.readAsText(file);
+  }
+
+  function confirmImport() {
+    const textarea = document.getElementById('importText');
+    const errorEl = document.getElementById('importError');
+    const result = editorLib.parseLevelJson(textarea ? textarea.value : '');
+
+    if (!result.ok) {
+      if (errorEl) errorEl.textContent = result.error;
+      if (textarea) textarea.focus();
+      return;
+    }
+
+    storage.upsertCustomLevel(result.level);
+    render.closeImportDialog();
+    showLevelSelect();
+    render.announce(`'${result.level.title}' 미로를 가져왔어요.`);
+  }
+
   function onClick(event) {
     const target = event.target.closest('[data-action]');
     if (!target) return;
@@ -111,6 +409,57 @@
       case 'home':
         event.preventDefault();
         showLevelSelect();
+        break;
+      case 'back':
+        showLevelSelect();
+        break;
+      case 'start-editor':
+        openEditor();
+        break;
+      case 'set-tool':
+        setTool(target.dataset.tool);
+        break;
+      case 'paint-cell':
+        paintDraftCell(Number(target.dataset.x), Number(target.dataset.y));
+        break;
+      case 'validate-draft':
+        validateDraftAction();
+        break;
+      case 'save-draft':
+        saveDraft();
+        break;
+      case 'play-draft':
+        playDraft();
+        break;
+      case 'play-custom':
+        playCustom(target.dataset.id);
+        break;
+      case 'edit-custom':
+        editCustom(target.dataset.id);
+        break;
+      case 'share-custom':
+        shareCustom(target.dataset.id);
+        break;
+      case 'delete-custom':
+        deleteCustom(target.dataset.id);
+        break;
+      case 'import-level':
+        render.showImportDialog();
+        break;
+      case 'confirm-import':
+        confirmImport();
+        break;
+      case 'close-import':
+        render.closeImportDialog();
+        break;
+      case 'copy-level':
+        copyShareJson();
+        break;
+      case 'download-level':
+        downloadShareJson();
+        break;
+      case 'close-share':
+        render.closeShareDialog();
         break;
       case 'select-level':
         enterLevel(Number(target.dataset.index));
@@ -196,16 +545,125 @@
   }
 
   function onChange(event) {
-    if (event.target.id !== 'speedSelect') return;
+    const target = event.target;
 
-    app.speed = Number(event.target.value) || 1;
-    app.data = {
-      ...app.data,
-      settings: { ...app.data.settings, speed: app.speed }
+    if (target.id === 'speedSelect') {
+      app.speed = Number(target.value) || 1;
+      app.data = {
+        ...app.data,
+        settings: { ...app.data.settings, speed: app.speed }
+      };
+      storage.save(app.data);
+      applySpeed();
+      render.announce(`속도 ${app.speed}배`);
+      return;
+    }
+
+    if (target.dataset.field === 'import-file') {
+      readImportFile(target);
+      return;
+    }
+
+    if (app.view === 'editor' && target.closest('.editor-screen')) {
+      updateDraftField(target);
+    }
+  }
+
+  function onInput(event) {
+    const target = event.target;
+    if (app.view !== 'editor' || !app.draft) return;
+    if (!target.closest('.editor-screen')) return;
+    updateDraftField(target);
+  }
+
+  function closestFromEvent(event, selector) {
+    const target = event.target;
+    return target && target.closest ? target.closest(selector) : null;
+  }
+
+  function onDragStart(event) {
+    const item = closestFromEvent(event, '.program-item');
+    if (!item || !item.draggable) return;
+
+    app.dragId = item.dataset.id;
+    item.classList.add('is-dragging');
+    if (event.dataTransfer) {
+      event.dataTransfer.effectAllowed = 'move';
+      try {
+        event.dataTransfer.setData('text/plain', app.dragId);
+      } catch (error) {
+        // some browsers reject custom data; the id is kept in memory
+      }
+    }
+  }
+
+  function clearDropTargets() {
+    document.querySelectorAll('.program-slot.is-drop-target').forEach((el) => {
+      el.classList.remove('is-drop-target');
+    });
+  }
+
+  function onDragOver(event) {
+    const slot = closestFromEvent(event, '.program-slot');
+    if (!slot || !app.dragId) return;
+
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    if (!slot.classList.contains('is-drop-target')) {
+      clearDropTargets();
+      slot.classList.add('is-drop-target');
+    }
+  }
+
+  function onDragLeave(event) {
+    const slot = closestFromEvent(event, '.program-slot');
+    if (!slot) return;
+    if (event.relatedTarget && slot.contains(event.relatedTarget)) return;
+    slot.classList.remove('is-drop-target');
+  }
+
+  function onDrop(event) {
+    const slot = closestFromEvent(event, '.program-slot');
+    if (!slot) return;
+
+    event.preventDefault();
+    const button = slot.querySelector('.slot-btn');
+    const id = app.dragId;
+    app.dragId = null;
+    clearDropTargets();
+    document.querySelectorAll('.program-item.is-dragging').forEach((el) => {
+      el.classList.remove('is-dragging');
+    });
+
+    if (!id || !button || !app.level || !prepareEdit()) return;
+
+    const target = {
+      parentId: button.dataset.parent || null,
+      branch: button.dataset.branch || 'root',
+      index: Number(button.dataset.index) || 0
     };
-    storage.save(app.data);
-    applySpeed();
-    render.announce(`속도 ${app.speed}배`);
+    const next = programLib.moveBlockTo(app.program, id, target);
+    if (next === app.program) return;
+
+    if (programLib.maxRepeatDepth(next) > MAX_REPEAT_DEPTH) {
+      render.announce(REPEAT_DEPTH_MESSAGE);
+      return;
+    }
+
+    app.program = next;
+    app.selectedId = id;
+    app.selectedSlot = null;
+    renderEditor({ activeId: null, failedId: null, editable: true });
+    focusBlock(id);
+    render.announce('블록을 옮겼어요.');
+  }
+
+  function onDragEnd() {
+    app.dragId = null;
+    clearDropTargets();
+    document.querySelectorAll('.program-item.is-dragging').forEach((el) => {
+      el.classList.remove('is-dragging');
+    });
   }
 
   function prepareEdit() {
@@ -583,7 +1041,11 @@
   }
 
   function optimalBlocks(level) {
-    return level.optimalBlocks ?? level.referenceSolution.length;
+    if (level.optimalBlocks != null) return level.optimalBlocks;
+    const reference = Array.isArray(level.referenceSolution)
+      ? level.referenceSolution.length
+      : 0;
+    return reference || level.maxBlocks || 1;
   }
 
   function calcStars(blocks, level) {
@@ -595,13 +1057,14 @@
   function showWinDialog(stars, blocks) {
     if (!app.level) return;
     const record = app.data.progress[app.level.id];
+    const isBuiltIn = app.levelIndex >= 0;
     render.showWinDialog({
       stars,
       blocks,
       bestBlocks: record.bestBlocks,
       optimal: optimalBlocks(app.level),
-      hasNext: app.levelIndex < LEVELS.length - 1,
-      isFinal: app.levelIndex === LEVELS.length - 1
+      hasNext: isBuiltIn && app.levelIndex < LEVELS.length - 1,
+      isFinal: isBuiltIn && app.levelIndex === LEVELS.length - 1
     });
   }
 
@@ -654,7 +1117,7 @@
 
   function goNextLevel() {
     render.closeWinDialog();
-    if (app.levelIndex < LEVELS.length - 1) {
+    if (app.levelIndex >= 0 && app.levelIndex < LEVELS.length - 1) {
       enterLevel(app.levelIndex + 1);
     } else {
       showLevelSelect();

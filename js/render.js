@@ -422,6 +422,9 @@
     const record = data.progress[level.id];
     const stars = record?.stars || 0;
     const speed = Number(data.settings.speed) || 1;
+    const kicker = Number.isInteger(index)
+      ? `레벨 ${String(index + 1).padStart(2, '0')} · ${escapeHtml(level.concept)}`
+      : `내 미로 · ${escapeHtml(level.concept)}`;
 
     const palette = level.allowedBlocks.map((type) => {
       const meta = blockMeta(type);
@@ -438,7 +441,7 @@
         <div class="game-topbar">
           <button type="button" class="btn ghost back-btn" data-action="home">← 레벨 선택</button>
           <div class="level-heading">
-            <p class="level-kicker">레벨 ${String(index + 1).padStart(2, '0')} · ${escapeHtml(level.concept)}</p>
+            <p class="level-kicker">${kicker}</p>
             <h2 id="levelHeading" tabindex="-1">${escapeHtml(level.title)}</h2>
           </div>
           <p class="level-stars" aria-label="이 레벨 최고 별 ${stars}개">${starsText(stars)}</p>
