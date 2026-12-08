@@ -6,8 +6,12 @@ const {
   describeState,
   describeMaze,
   starsText,
-  flattenRows
+  flattenRows,
+  draftCellLabel,
+  renderEditor,
+  renderLevelSelect
 } = require('../js/render.js');
+const { createDraft } = require('../js/editor.js');
 
 const LEVEL = {
   grid: [
@@ -148,4 +152,131 @@ test('flattenRows는 빈 프로그램에도 루트 슬롯을 만든다', () => {
   assert.deepEqual(flattenRows([]), [
     { type: 'slot', parentId: null, branch: 'root', index: 0, depth: 0 }
   ]);
+});
+
+const DRAFT = {
+  size: 3,
+  cells: [
+    ['#', '#', '#'],
+    ['#', '.', '.'],
+    ['#', '.', '#']
+  ],
+  start: { x: 1, y: 1, dir: 'E' },
+  goal: { x: 2, y: 2 }
+};
+
+test('draftCellLabel은 벽 칸을 벽으로 알려준다', () => {
+  assert.deepEqual(draftCellLabel(DRAFT, 0, 0), {
+    kind: '벽',
+    label: '1행 1열, 벽'
+  });
+});
+
+test('draftCellLabel은 길 칸을 길로 알려준다', () => {
+  assert.deepEqual(draftCellLabel(DRAFT, 2, 1), {
+    kind: '길',
+    label: '2행 3열, 길'
+  });
+});
+
+test('draftCellLabel은 시작 칸을 알려준다', () => {
+  assert.deepEqual(draftCellLabel(DRAFT, 1, 1), {
+    kind: '시작',
+    label: '2행 2열, 시작 칸'
+  });
+});
+
+test('draftCellLabel은 목표 칸을 알려준다', () => {
+  assert.deepEqual(draftCellLabel(DRAFT, 2, 2), {
+    kind: '목표',
+    label: '3행 3열, 목표 칸'
+  });
+});
+
+test('draftCellLabel은 벽 위에 있어도 시작·목표를 먼저 알려준다', () => {
+  const draft = { ...DRAFT, start: { x: 0, y: 0, dir: 'E' } };
+
+  assert.equal(draftCellLabel(draft, 0, 0).kind, '시작');
+  assert.equal(draftCellLabel(draft, 2, 1).kind, '길');
+});
+
+test('renderEditor는 9×9 칸과 메타 입력, 동작 버튼을 그린다', () => {
+  const root = { innerHTML: '' };
+  const draft = createDraft({ title: '테스트 미로', hint: '<script>' });
+
+  renderEditor(root, {
+    draft,
+    tool: 'wall',
+    errors: ['제목을 입력해 주세요.']
+  });
+
+  const cells = root.innerHTML.match(/data-action="paint-cell"/g) || [];
+  assert.equal(cells.length, 81);
+  assert.match(
+    root.innerHTML,
+    /data-action="paint-cell"[^>]*data-x="0"[^>]*data-y="0"[^>]*aria-label="1행 1열, 벽"/
+  );
+
+  for (const tool of ['wall', 'path', 'start', 'goal']) {
+    assert.match(
+      root.innerHTML,
+      new RegExp(`data-action="set-tool"[^>]*data-tool="${tool}"`)
+    );
+  }
+  for (const field of [
+    'title',
+    'dir',
+    'maxBlocks',
+    'maxSteps',
+    'hint',
+    'teaching',
+    'allowedBlocks'
+  ]) {
+    assert.match(root.innerHTML, new RegExp(`data-field="${field}"`));
+  }
+  for (const action of ['validate-draft', 'save-draft', 'play-draft', 'back']) {
+    assert.match(root.innerHTML, new RegExp(`data-action="${action}"`));
+  }
+
+  assert.match(root.innerHTML, /제목을 입력해 주세요\./);
+  assert.match(root.innerHTML, /&lt;script&gt;/);
+});
+
+test('renderLevelSelect는 미로 만들기·가져오기 버튼과 커스텀 카드 동작을 그린다', () => {
+  const root = { innerHTML: '' };
+
+  renderLevelSelect(root, {
+    levels: [
+      {
+        id: 'l1',
+        title: '첫 미로',
+        concept: '순서',
+        teaching: '',
+        hint: '',
+        grid: ['###', '#S#', '#G#'],
+        start: { x: 1, y: 1 }
+      }
+    ],
+    data: { progress: {} },
+    customLevels: [
+      {
+        id: 'c_1',
+        title: '내 미로',
+        allowedBlocks: ['move'],
+        grid: ['###', '#S#', '#G#'],
+        start: { x: 1, y: 1 }
+      }
+    ]
+  });
+
+  assert.match(root.innerHTML, /data-action="start-editor"/);
+  assert.match(root.innerHTML, /data-action="import-level"/);
+  assert.match(root.innerHTML, /내 미로/);
+
+  for (const action of ['play-custom', 'edit-custom', 'share-custom', 'delete-custom']) {
+    assert.match(
+      root.innerHTML,
+      new RegExp(`data-action="${action}"[^>]*data-id="c_1"`)
+    );
+  }
 });

@@ -18,6 +18,22 @@
     if: { label: '만약', icon: '?', className: 'block-if' }
   };
 
+  const EDITOR_TOOLS = [
+    { tool: 'wall', label: '벽', icon: '■' },
+    { tool: 'path', label: '길', icon: '·' },
+    { tool: 'start', label: '시작', icon: 'S' },
+    { tool: 'goal', label: '목표', icon: 'G' }
+  ];
+
+  const EDITOR_BLOCKS = ['move', 'turnLeft', 'turnRight', 'repeat', 'if'];
+
+  const CELL_CLASS = {
+    벽: 'is-wall',
+    길: 'is-path',
+    시작: 'is-start',
+    목표: 'is-goal'
+  };
+
   let announceTimer = null;
 
   function escapeHtml(value) {
@@ -79,6 +95,26 @@
     };
   }
 
+  function draftCellLabel(draft, x, y) {
+    const source = draft || {};
+    const start = source.start || {};
+    const goal = source.goal || {};
+    const row = (source.cells || [])[y] || [];
+    const cell = row[x];
+    const position = `${y + 1}행 ${x + 1}열`;
+
+    if (start.x === x && start.y === y) {
+      return { kind: '시작', label: `${position}, 시작 칸` };
+    }
+    if (goal.x === x && goal.y === y) {
+      return { kind: '목표', label: `${position}, 목표 칸` };
+    }
+    if (cell === '#') {
+      return { kind: '벽', label: `${position}, 벽` };
+    }
+    return { kind: '길', label: `${position}, 길` };
+  }
+
   function renderMaze(level, state) {
     const maze = document.createElement('div');
     maze.id = 'maze';
@@ -135,7 +171,7 @@
     el.textContent = describeState(level, state);
   }
 
-  function renderLevelSelect(root, { levels, data }) {
+  function renderLevelSelect(root, { levels, data, customLevels = [] }) {
     const cleared = levels.filter(
       (level) => data.progress[level.id]?.cleared
     ).length;
@@ -184,6 +220,50 @@
       `;
     }).join('');
 
+    const customList = Array.isArray(customLevels) ? customLevels : [];
+    const customCards = customList.map((level, index) => {
+      const record = data.progress[level.id];
+      const stars = record?.stars || 0;
+      const title = typeof level.title === 'string' && level.title.trim()
+        ? level.title
+        : '내 미로';
+      const id = typeof level.id === 'string' ? level.id : '';
+      const blockCount = Array.isArray(level.allowedBlocks)
+        ? level.allowedBlocks.length
+        : 0;
+      const clearedClass = record?.cleared ? ' is-cleared' : '';
+      const headingId = `customLevelTitle${index}`;
+
+      return `
+        <article class="level-card custom-card${clearedClass}" aria-labelledby="${headingId}">
+          <span class="level-card-top">
+            <span class="level-no">내 미로</span>
+            <span class="level-card-stars" aria-label="별 ${stars}개, 3개 중">${starsText(stars)}</span>
+          </span>
+          <h4 id="${headingId}" class="level-card-title">${escapeHtml(title)}</h4>
+          <span class="level-card-concept">${blockCount}가지 블록으로 도전</span>
+          <div class="custom-card-actions">
+            <button type="button" class="btn primary" data-action="play-custom" data-id="${escapeHtml(id)}" aria-label="${escapeHtml(title)} 플레이">플레이</button>
+            <button type="button" class="btn" data-action="edit-custom" data-id="${escapeHtml(id)}" aria-label="${escapeHtml(title)} 수정">수정</button>
+            <button type="button" class="btn" data-action="share-custom" data-id="${escapeHtml(id)}" aria-label="${escapeHtml(title)} 공유">공유</button>
+            <button type="button" class="btn ghost" data-action="delete-custom" data-id="${escapeHtml(id)}" aria-label="${escapeHtml(title)} 삭제">삭제</button>
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    const customSection = customList.length
+      ? `
+        <section class="custom-levels" aria-labelledby="customLevelsTitle">
+          <div class="custom-levels-head">
+            <h3 id="customLevelsTitle">내가 만든 미로</h3>
+            <p>${customList.length}개 · 잠금 없이 언제든 플레이할 수 있어요.</p>
+          </div>
+          <div class="level-grid custom-grid">${customCards}</div>
+        </section>
+      `
+      : '';
+
     root.innerHTML = `
       <section class="level-select" aria-labelledby="levelSelectTitle">
         <div class="level-select-head">
@@ -198,8 +278,13 @@
           </div>
         </div>
         <div class="level-grid">${cards}</div>
+        ${customSection}
         <div class="level-select-foot">
-          <button type="button" class="btn ghost updates-btn" data-action="show-updates">업데이트 내역</button>
+          <div class="level-select-actions">
+            <button type="button" class="btn primary" data-action="start-editor">＋ 미로 만들기</button>
+            <button type="button" class="btn" data-action="import-level">가져오기</button>
+            <button type="button" class="btn ghost updates-btn" data-action="show-updates">업데이트 내역</button>
+          </div>
         </div>
       </section>
     `;
@@ -213,6 +298,124 @@
   function focusLevelHeading() {
     const heading = document.getElementById('levelHeading');
     if (heading) heading.focus();
+  }
+
+  function renderEditor(root, { draft, tool = 'wall', errors = [] } = {}) {
+    if (!root || !draft) return;
+
+    const cells = Array.isArray(draft.cells) ? draft.cells : [];
+    const size = Number.isInteger(draft.size)
+      ? draft.size
+      : (cells[0] ? cells[0].length : 9);
+    const startDir = DIR_NAME[draft.start?.dir] ? draft.start.dir : 'E';
+    const allowed = Array.isArray(draft.allowedBlocks) ? draft.allowedBlocks : [];
+    const title = typeof draft.title === 'string' ? draft.title : '';
+    const hint = typeof draft.hint === 'string' ? draft.hint : '';
+    const teaching = typeof draft.teaching === 'string' ? draft.teaching : '';
+    const errorList = (Array.isArray(errors) ? errors : []).map(
+      (message) => `<li>${escapeHtml(message)}</li>`
+    ).join('');
+
+    const tools = EDITOR_TOOLS.map((item) => {
+      const active = item.tool === tool;
+      return `
+        <button type="button" class="tool-btn is-${item.tool}${active ? ' is-active' : ''}"
+          data-action="set-tool" data-tool="${item.tool}"
+          aria-pressed="${active}">
+          <span aria-hidden="true">${item.icon}</span> ${item.label}
+        </button>
+      `;
+    }).join('');
+
+    const grid = cells.map((row, y) => row.map((_, x) => {
+      const info = draftCellLabel(draft, x, y);
+      const mark = info.kind === '시작' ? 'S' : (info.kind === '목표' ? 'G' : '');
+      const content = mark
+        ? `<span aria-hidden="true">${mark}</span>`
+        : '';
+
+      return `
+        <button type="button" class="editor-cell ${CELL_CLASS[info.kind] || 'is-path'}"
+          data-action="paint-cell" data-x="${x}" data-y="${y}"
+          aria-label="${escapeHtml(info.label)}">${content}</button>
+      `;
+    }).join('')).join('');
+
+    const dirOptions = ['N', 'E', 'S', 'W'].map((dir) => `
+      <option value="${dir}"${dir === startDir ? ' selected' : ''}>${DIR_NAME[dir]}</option>
+    `).join('');
+
+    const blockChoices = EDITOR_BLOCKS.map((type) => {
+      const meta = blockMeta(type);
+      const checked = allowed.includes(type) ? ' checked' : '';
+      return `
+        <label class="editor-check">
+          <input type="checkbox" data-field="allowedBlocks" value="${type}"${checked}>
+          <span>${meta.label}</span>
+        </label>
+      `;
+    }).join('');
+
+    root.innerHTML = `
+      <section class="editor-screen" aria-labelledby="editorTitle">
+        <div class="editor-topbar">
+          <button type="button" class="btn ghost back-btn" data-action="back">← 레벨 선택</button>
+          <div class="level-heading">
+            <p class="level-kicker">나만의 미로</p>
+            <h2 id="editorTitle" tabindex="-1">미로 만들기</h2>
+          </div>
+          <p class="editor-size" aria-hidden="true">${size}×${size}</p>
+        </div>
+        <div class="editor-layout">
+          <section class="panel editor-board-panel" aria-labelledby="editorBoardTitle">
+            <h3 id="editorBoardTitle">미로 그리기</h3>
+            <p class="panel-help">도구를 고르고 칸을 눌러 칠해요. 테두리는 벽이에요.</p>
+            <div class="editor-tools" role="group" aria-label="그리기 도구">${tools}</div>
+            <div class="editor-grid" style="--cols: ${size}" role="group" aria-label="미로 칸">${grid}</div>
+            <p class="editor-legend"><span aria-hidden="true">S</span> 시작 · <span aria-hidden="true">G</span> 목표 · 어두운 칸은 벽</p>
+          </section>
+          <section class="panel editor-meta-panel" aria-labelledby="editorMetaTitle">
+            <h3 id="editorMetaTitle">미로 정보</h3>
+            <div class="editor-field">
+              <label for="editorTitleInput">제목</label>
+              <input id="editorTitleInput" type="text" data-field="title" value="${escapeHtml(title)}" maxlength="40">
+            </div>
+            <div class="editor-field">
+              <label for="editorDir">시작 방향</label>
+              <select id="editorDir" data-field="dir">${dirOptions}</select>
+            </div>
+            <div class="editor-fields-row">
+              <div class="editor-field">
+                <label for="editorMaxBlocks">블록 수 제한</label>
+                <input id="editorMaxBlocks" type="number" data-field="maxBlocks" min="1" max="100" value="${escapeHtml(String(draft.maxBlocks ?? 20))}">
+              </div>
+              <div class="editor-field">
+                <label for="editorMaxSteps">실행 단계 제한</label>
+                <input id="editorMaxSteps" type="number" data-field="maxSteps" min="1" max="500" value="${escapeHtml(String(draft.maxSteps ?? 40))}">
+              </div>
+            </div>
+            <fieldset class="editor-field editor-blocks">
+              <legend>허용 블록</legend>
+              ${blockChoices}
+            </fieldset>
+            <div class="editor-field">
+              <label for="editorHint">힌트</label>
+              <textarea id="editorHint" data-field="hint" rows="2">${escapeHtml(hint)}</textarea>
+            </div>
+            <div class="editor-field">
+              <label for="editorTeaching">배움</label>
+              <textarea id="editorTeaching" data-field="teaching" rows="2">${escapeHtml(teaching)}</textarea>
+            </div>
+            <div id="editorErrors" class="editor-errors" role="status" aria-live="polite">${errorList ? `<ul>${errorList}</ul>` : ''}</div>
+            <div class="editor-actions">
+              <button type="button" class="btn" data-action="validate-draft">검사</button>
+              <button type="button" class="btn primary" data-action="save-draft">저장</button>
+              <button type="button" class="btn" data-action="play-draft">플레이</button>
+            </div>
+          </section>
+        </div>
+      </section>
+    `;
   }
 
   function renderGame(root, { level, index, program, state, data, selectedId }) {
@@ -432,6 +635,7 @@
       li.dataset.id = row.id;
       li.dataset.action = 'select-block';
       li.tabIndex = 0;
+      if (editable) li.draggable = true;
 
       const selectedText = row.id === selectedId ? ', 선택됨' : '';
       const branchText = row.branchLabel ? `${row.branchLabel} 분기, ` : '';
@@ -602,18 +806,105 @@
     if (dialog) dialog.remove();
   }
 
+  function showShareDialog({ level, json } = {}) {
+    closeShareDialog();
+
+    const dialog = document.createElement('dialog');
+    dialog.id = 'shareDialog';
+    dialog.className = 'win-dialog share-dialog';
+    dialog.setAttribute('aria-labelledby', 'shareTitle');
+
+    const title = level && typeof level.title === 'string' && level.title
+      ? level.title
+      : '내 미로';
+
+    dialog.innerHTML = `
+      <div class="win-card share-card">
+        <p class="win-kicker">미로 공유</p>
+        <h2 id="shareTitle">${escapeHtml(title)}</h2>
+        <p class="win-message">아래 내용을 복사해 친구에게 보내면 친구도 같은 미로로 놀 수 있어요.</p>
+        <textarea id="shareJson" class="share-json" readonly rows="8" aria-label="미로 JSON"></textarea>
+        <div class="win-actions">
+          <button type="button" class="btn primary" data-action="copy-level" autofocus>복사하기</button>
+          <button type="button" class="btn" data-action="download-level">파일로 내려받기</button>
+          <button type="button" class="btn ghost" data-action="close-share">닫기</button>
+        </div>
+      </div>
+    `;
+
+    document.body.append(dialog);
+
+    const textarea = dialog.querySelector('#shareJson');
+    if (textarea) {
+      textarea.value = typeof json === 'string'
+        ? json
+        : JSON.stringify(json ?? level ?? {}, null, 2);
+    }
+
+    dialog.addEventListener('close', () => dialog.remove());
+    dialog.showModal();
+  }
+
+  function closeShareDialog() {
+    const dialog = document.getElementById('shareDialog');
+    if (dialog && dialog.open) dialog.close();
+    if (dialog) dialog.remove();
+  }
+
+  function showImportDialog() {
+    closeImportDialog();
+
+    const dialog = document.createElement('dialog');
+    dialog.id = 'importDialog';
+    dialog.className = 'win-dialog import-dialog';
+    dialog.setAttribute('aria-labelledby', 'importTitle');
+
+    dialog.innerHTML = `
+      <div class="win-card import-card">
+        <p class="win-kicker">미로 가져오기</p>
+        <h2 id="importTitle">공유받은 미로 열기</h2>
+        <p class="win-message">JSON 텍스트를 붙여넣거나 .json 파일을 골라 주세요.</p>
+        <div class="editor-field import-field">
+          <label for="importText">JSON 텍스트</label>
+          <textarea id="importText" data-field="import-text" rows="7"></textarea>
+        </div>
+        <div class="editor-field import-field">
+          <label for="importFile">.json 파일</label>
+          <input id="importFile" data-field="import-file" type="file" accept="application/json,.json">
+        </div>
+        <p id="importError" class="editor-errors" role="status" aria-live="polite"></p>
+        <div class="win-actions">
+          <button type="button" class="btn primary" data-action="confirm-import" autofocus>가져오기</button>
+          <button type="button" class="btn ghost" data-action="close-import">닫기</button>
+        </div>
+      </div>
+    `;
+
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => dialog.remove());
+    dialog.showModal();
+  }
+
+  function closeImportDialog() {
+    const dialog = document.getElementById('importDialog');
+    if (dialog && dialog.open) dialog.close();
+    if (dialog) dialog.remove();
+  }
+
   const api = {
     directionName,
     wallDistance,
     describeState,
     describeMaze,
     starsText,
+    draftCellLabel,
     renderMaze,
     updateMaze,
     updateSummary,
     renderLevelSelect,
     focusLevelSelect,
     focusLevelHeading,
+    renderEditor,
     renderGame,
     flattenRows,
     renderProgram,
@@ -624,7 +915,11 @@
     showWinDialog,
     closeWinDialog,
     showUpdatesDialog,
-    closeUpdatesDialog
+    closeUpdatesDialog,
+    showShareDialog,
+    closeShareDialog,
+    showImportDialog,
+    closeImportDialog
   };
 
   if (typeof module === 'object' && module.exports) module.exports = api;
