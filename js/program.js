@@ -139,6 +139,22 @@
     }, 0);
   }
 
+  function maxRepeatDepth(program) {
+    return (program || []).reduce((deepest, node) => {
+      if (node.type === 'repeat') {
+        return Math.max(deepest, 1 + maxRepeatDepth(node.children || []));
+      }
+      if (node.type === 'if') {
+        return Math.max(
+          deepest,
+          maxRepeatDepth(node.children || []),
+          maxRepeatDepth(node.elseChildren || [])
+        );
+      }
+      return deepest;
+    }, 0);
+  }
+
   function findBlock(program, id) {
     for (const node of program) {
       if (node.id === id) return node;
@@ -180,7 +196,8 @@
     findBlock,
     findLocation,
     insertBlock,
-    updateRepeatCount
+    updateRepeatCount,
+    maxRepeatDepth
   };
 
   if (typeof module === 'object' && module.exports) module.exports = api;

@@ -9,7 +9,8 @@ const {
   findBlock,
   findLocation,
   insertBlock,
-  updateRepeatCount
+  updateRepeatCount,
+  maxRepeatDepth
 } = require('../js/program.js');
 
 test('addBlock은 원본을 바꾸지 않고 블록을 추가한다', () => {
@@ -339,4 +340,104 @@ test('findBlock은 if 분기 안의 블록도 찾는다', () => {
 
   assert.equal(findBlock(program, 'm1').id, 'm1');
   assert.equal(findBlock(program, 't1').id, 't1');
+});
+
+test('maxRepeatDepth는 repeat이 없으면 0이다', () => {
+  assert.equal(maxRepeatDepth([]), 0);
+  assert.equal(maxRepeatDepth([{ id: 'm1', type: 'move' }]), 0);
+});
+
+test('maxRepeatDepth는 repeat 한 겹이면 1이다', () => {
+  const program = [
+    {
+      id: 'r1',
+      type: 'repeat',
+      count: 2,
+      children: [{ id: 'm1', type: 'move' }]
+    }
+  ];
+
+  assert.equal(maxRepeatDepth(program), 1);
+});
+
+test('maxRepeatDepth는 중첩 repeat을 깊이만큼 센다', () => {
+  const program = [
+    {
+      id: 'r1',
+      type: 'repeat',
+      count: 2,
+      children: [
+        {
+          id: 'r2',
+          type: 'repeat',
+          count: 2,
+          children: [
+            {
+              id: 'r3',
+              type: 'repeat',
+              count: 2,
+              children: [{ id: 'm1', type: 'move' }]
+            }
+          ]
+        }
+      ]
+    }
+  ];
+
+  assert.equal(maxRepeatDepth(program), 3);
+});
+
+test('maxRepeatDepth는 if 분기 안의 repeat을 같은 깊이로 센다', () => {
+  const program = [
+    {
+      id: 'i1',
+      type: 'if',
+      children: [{ id: 'r1', type: 'repeat', count: 2, children: [] }],
+      elseChildren: []
+    }
+  ];
+
+  assert.equal(maxRepeatDepth(program), 1);
+});
+
+test('maxRepeatDepth는 repeat 안의 if를 추가 깊이로 세지 않는다', () => {
+  const program = [
+    {
+      id: 'r1',
+      type: 'repeat',
+      count: 2,
+      children: [
+        {
+          id: 'i1',
+          type: 'if',
+          children: [{ id: 'm1', type: 'move' }],
+          elseChildren: []
+        }
+      ]
+    }
+  ];
+
+  assert.equal(maxRepeatDepth(program), 1);
+});
+
+test('maxRepeatDepth는 가장 깊은 분기의 깊이를 돌려준다', () => {
+  const program = [
+    {
+      id: 'i1',
+      type: 'if',
+      children: [{ id: 'r1', type: 'repeat', count: 2, children: [] }],
+      elseChildren: [
+        {
+          id: 'r2',
+          type: 'repeat',
+          count: 2,
+          children: [
+            { id: 'r3', type: 'repeat', count: 2, children: [] }
+          ]
+        }
+      ]
+    }
+  ];
+
+  assert.equal(maxRepeatDepth(program), 2);
 });

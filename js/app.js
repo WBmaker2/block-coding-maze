@@ -11,6 +11,8 @@
   const screenEl = document.getElementById('screen');
   const starTotalEl = document.getElementById('starTotal');
   const ALLOWED_SPEEDS = [0.5, 1, 2, 4];
+  const MAX_REPEAT_DEPTH = 5;
+  const REPEAT_DEPTH_MESSAGE = '반복은 5번까지만 겹칠 수 있어요.';
 
   const app = {
     levelIndex: 0,
@@ -241,7 +243,12 @@
     }
 
     const block = programLib.createBlock(type);
-    app.program = programLib.insertBlock(app.program, block, target);
+    const next = programLib.insertBlock(app.program, block, target);
+    if (type === 'repeat' && programLib.maxRepeatDepth(next) > MAX_REPEAT_DEPTH) {
+      render.announce(REPEAT_DEPTH_MESSAGE);
+      return;
+    }
+    app.program = next;
     app.selectedId = block.id;
     app.selectedSlot = null;
 
@@ -399,6 +406,11 @@
       return;
     }
 
+    if (programLib.maxRepeatDepth(app.program) > MAX_REPEAT_DEPTH) {
+      render.announce(REPEAT_DEPTH_MESSAGE);
+      return;
+    }
+
     if (app.program.length === 0) {
       render.announce('먼저 블록을 추가하세요.');
       return;
@@ -423,10 +435,23 @@
     app.timer = global.setTimeout(tick, delay);
   }
 
+  function recoverFromRepeatDepthError() {
+    render.announce(REPEAT_DEPTH_MESSAGE);
+    resetRun({ silent: true });
+    syncControls();
+  }
+
   function tick() {
     if (app.mode !== 'running' || !app.run) return;
 
-    const frame = app.run.next();
+    let frame;
+    try {
+      frame = app.run.next();
+    } catch (error) {
+      recoverFromRepeatDepthError();
+      return;
+    }
+
     if (frame.done) {
       finishRun(app.state);
       return;
@@ -452,6 +477,11 @@
   function stepOnce() {
     if (!app.level || app.mode === 'running') return;
 
+    if (programLib.maxRepeatDepth(app.program) > MAX_REPEAT_DEPTH) {
+      render.announce(REPEAT_DEPTH_MESSAGE);
+      return;
+    }
+
     if (app.mode === 'finished') {
       resetRun({ silent: true });
     }
@@ -462,13 +492,25 @@
 
     if (!app.run) {
       app.run = executor.run(app.program, app.level);
-      app.run.next();
+      try {
+        app.run.next();
+      } catch (error) {
+        recoverFromRepeatDepthError();
+        return;
+      }
       app.mode = 'paused';
       app.failedId = null;
       render.clearFeedback();
     }
 
-    const frame = app.run.next();
+    let frame;
+    try {
+      frame = app.run.next();
+    } catch (error) {
+      recoverFromRepeatDepthError();
+      return;
+    }
+
     if (frame.done) {
       finishRun(app.state);
       return;
