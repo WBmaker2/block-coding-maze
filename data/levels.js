@@ -431,7 +431,7 @@
       allowedBlocks: ['move', 'turnLeft', 'turnRight', 'repeat'],
       maxBlocks: 15,
       maxSteps: 30,
-      hint: '오른쪽, 아래, 오른쪽, 왼쪽... 계단 모양이 네 번 이어져요.',
+      hint: '아래로 갈 땐 오른쪽으로 돌고, 오른쪽으로 갈 땐 왼쪽으로 돌아요. 계단이 네 번 이어져요.',
       teaching: '반복 블록 안에는 이동과 회전을 여러 개 넣을 수 있어요.',
       referenceSolution: [
         'move', 'turnRight', 'move', 'turnLeft',
@@ -505,19 +505,21 @@
       grid: [
         '#######',
         '#S...##',
-        '###G.##',
-        '###..##',
-        '#######',
+        '####.##',
+        '##.G.##',
+        '##...##',
         '#######',
         '#######'
       ],
       start: { x: 1, y: 1, dir: 'E' },
       allowedBlocks: ['move', 'turnLeft', 'turnRight', 'repeat', 'if'],
-      maxBlocks: 10,
-      maxSteps: 20,
+      maxBlocks: 14,
+      maxSteps: 30,
       hint: '앞이 벽이면 오른쪽으로 돌고, 아니면 앞으로 가요. 반복 안에 만약 블록을 넣어 보세요.',
       teaching: '만약 블록은 앞을 확인하고, 맞을 때만 안쪽 명령을 실행해요.',
       referenceSolution: [
+        'move', 'move', 'move',
+        'turnRight',
         'move', 'move', 'move',
         'turnRight',
         'move', 'move',
@@ -530,7 +532,7 @@
         {
           id: 'l16_repeat',
           type: 'repeat',
-          count: 10,
+          count: 14,
           children: [
             {
               id: 'l16_if',

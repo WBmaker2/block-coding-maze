@@ -54,6 +54,21 @@ function blockTypes(program) {
   return types;
 }
 
+function flatProgramsOfLength(length) {
+  const types = ['move', 'turnLeft', 'turnRight'];
+  let programs = [[]];
+
+  for (let i = 0; i < length; i += 1) {
+    const next = [];
+    for (const program of programs) {
+      for (const type of types) next.push([...program, type]);
+    }
+    programs = next;
+  }
+
+  return programs;
+}
+
 function passableCells(level) {
   const cells = [];
   level.grid.forEach((row, y) => {
@@ -121,6 +136,7 @@ for (const level of LEVELS) {
       );
     }
     if (isPhase2Level(level)) {
+      // 새 레벨은 7×7 또는 9×9 미로를 쓴다 (l18은 마지막 레벨이라 9×9).
       assert.ok(
         [7, 9].includes(level.grid.length) && level.grid.length === level.grid[0].length,
         `${level.id}는 7×7 또는 9×9 미로다`
@@ -217,5 +233,25 @@ test('레벨 13~18은 repeat와 if를 가르친다', () => {
       blockTypes(level.referenceProgram).has('if'),
       `${id} 참조 프로그램은 if를 쓴다`
     );
+  }
+});
+
+test('if 레벨은 if 없이 optimalBlocks 이하의 블록으로 풀 수 없다', () => {
+  const ifLevels = LEVELS.filter((level) => level.allowedBlocks.includes('if'));
+  assert.ok(ifLevels.length > 0);
+
+  for (const level of ifLevels) {
+    // 지름길 탐색은 블록 수가 적을 때만 한다 (3^1 + ... + 3^5 = 363가지).
+    assert.ok(level.optimalBlocks <= 5, `${level.id} 지름길 탐색 범위를 넘었다`);
+
+    for (let length = 1; length <= level.optimalBlocks; length += 1) {
+      for (const program of flatProgramsOfLength(length)) {
+        assert.notEqual(
+          finish(level, program).status,
+          'won',
+          `${level.id}는 ${program.join(', ')} (${length}블록)만으로 풀 수 없어야 한다`
+        );
+      }
+    }
   }
 });
