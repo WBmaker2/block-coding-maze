@@ -966,31 +966,158 @@ kbd {
   transform: translate(
     calc(var(--x) * var(--cell)),
     calc(var(--y) * var(--cell))
-  ) rotate(var(--rot));
+  );
   transition: transform var(--move-ms) ease;
 }
 
-.character::before {
-  content: "";
-  width: 72%;
-  height: 72%;
-  border: 3px solid #92400e;
-  border-radius: 50%;
-  background: var(--gold);
-  box-shadow: inset 0 -4px 0 rgba(146, 64, 14, 0.18);
+.robot-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
 
-.character::after {
-  content: "";
-  position: absolute;
-  top: 10%;
-  left: 50%;
-  width: 0;
-  height: 0;
-  border-right: 5px solid transparent;
-  border-bottom: 9px solid #92400e;
-  border-left: 5px solid transparent;
-  transform: translateX(-50%);
+.robot-head {
+  fill: #7dd3fc;
+  stroke: #0369a1;
+  stroke-width: 2;
+}
+
+.robot-face {
+  fill: #e0f2fe;
+}
+
+.robot-antenna {
+  stroke: #0369a1;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.robot-antenna-ball {
+  fill: #fbbf24;
+  stroke: #b45309;
+  stroke-width: 1;
+}
+
+.robot-bolt {
+  fill: #38bdf8;
+  stroke: #0369a1;
+  stroke-width: 1.2;
+}
+
+.robot-eyes ellipse {
+  fill: #0f172a;
+}
+
+.robot-eye-shine {
+  fill: #ffffff;
+}
+
+.robot-cheek {
+  fill: #fca5a5;
+}
+
+.robot-mouth {
+  fill: none;
+  stroke: #0f172a;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+.robot-body,
+.robot-foot {
+  fill: #38bdf8;
+  stroke: #0369a1;
+  stroke-width: 1.3;
+}
+
+.robot-arrow path {
+  fill: #f59e0b;
+  stroke: #b45309;
+  stroke-width: 1.1;
+  stroke-linejoin: round;
+}
+
+.robot-arrow {
+  transform: rotate(var(--rot, 0deg));
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 140ms ease;
+}
+
+.robot-look {
+  transition: transform 140ms ease;
+}
+
+.character[data-dir="E"] .robot-look {
+  transform: translate(2px, 0);
+}
+
+.character[data-dir="W"] .robot-look {
+  transform: translate(-2px, 0);
+}
+
+.character[data-dir="N"] .robot-look {
+  transform: translate(0, -2px);
+}
+
+.character[data-dir="S"] .robot-look {
+  transform: translate(0, 2px);
+}
+
+.robot-bob {
+  animation: robot-bob 2.4s ease-in-out infinite;
+}
+
+.robot-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: robot-blink 4.5s ease-in-out infinite;
+}
+
+.maze[data-status="won"] .robot-hop {
+  animation: robot-hop 0.6s ease 2;
+}
+
+@keyframes robot-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  50% {
+    transform: translateY(-1.5px);
+  }
+}
+
+@keyframes robot-blink {
+  0%,
+  90%,
+  100% {
+    transform: scaleY(1);
+  }
+
+  93% {
+    transform: scaleY(0.1);
+  }
+
+  96% {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes robot-hop {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+
+  35% {
+    transform: translateY(-4px);
+  }
+
+  70% {
+    transform: translateY(0);
+  }
 }
 
 .maze.is-shaking {
@@ -1691,6 +1818,17 @@ kbd {
 /* 모션 감소: 캐릭터 이동과 펄스 제거 */
 @media (prefers-reduced-motion: reduce) {
   .character {
+    transition: none;
+  }
+
+  .robot-bob,
+  .robot-eyes,
+  .maze[data-status="won"] .robot-hop {
+    animation: none;
+  }
+
+  .robot-look,
+  .robot-arrow {
     transition: none;
   }
 

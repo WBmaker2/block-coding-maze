@@ -34,6 +34,40 @@
     목표: 'is-goal'
   };
 
+  // 블록이(로봇 마스코트): 얼굴은 항상 똑바로 두고,
+  // 눈과 바닥 화살표만 방향을 가리킨다.
+  const ROBOT_SVG = `
+    <svg class="robot-svg" viewBox="0 0 44 44" aria-hidden="true" focusable="false">
+      <g class="robot-bob">
+        <g class="robot-hop">
+          <line class="robot-antenna" x1="22" y1="8" x2="22" y2="4.6"></line>
+          <circle class="robot-antenna-ball" cx="22" cy="3.4" r="2.2"></circle>
+          <circle class="robot-bolt" cx="7.2" cy="17.5" r="2.1"></circle>
+          <circle class="robot-bolt" cx="36.8" cy="17.5" r="2.1"></circle>
+          <rect class="robot-head" x="9" y="7.5" width="26" height="20" rx="7.5"></rect>
+          <rect class="robot-face" x="12.5" y="11" width="19" height="13" rx="5"></rect>
+          <g class="robot-look">
+            <g class="robot-eyes">
+              <ellipse cx="18" cy="16.5" rx="2.5" ry="3.1"></ellipse>
+              <ellipse cx="26" cy="16.5" rx="2.5" ry="3.1"></ellipse>
+              <circle class="robot-eye-shine" cx="18.9" cy="15.4" r="0.9"></circle>
+              <circle class="robot-eye-shine" cx="26.9" cy="15.4" r="0.9"></circle>
+            </g>
+          </g>
+          <circle class="robot-cheek" cx="14.6" cy="21.4" r="1.5"></circle>
+          <circle class="robot-cheek" cx="29.4" cy="21.4" r="1.5"></circle>
+          <path class="robot-mouth" d="M19.6 20.6 Q22 22.8 24.4 20.6"></path>
+          <rect class="robot-body" x="17" y="28.5" width="10" height="5.5" rx="2.5"></rect>
+          <rect class="robot-foot" x="16.6" y="33.4" width="4.4" height="2.6" rx="1.3"></rect>
+          <rect class="robot-foot" x="23" y="33.4" width="4.4" height="2.6" rx="1.3"></rect>
+        </g>
+      </g>
+      <g class="robot-arrow">
+        <path d="M22 38 L26.3 42.4 L17.7 42.4 Z"></path>
+      </g>
+    </svg>
+  `;
+
   let announceTimer = null;
 
   function escapeHtml(value) {
@@ -146,6 +180,7 @@
     const character = document.createElement('div');
     character.className = 'character';
     character.setAttribute('aria-hidden', 'true');
+    character.innerHTML = ROBOT_SVG;
     character.dataset.dir = state.dir;
     character.style.setProperty('--x', String(state.x));
     character.style.setProperty('--y', String(state.y));
