@@ -9,6 +9,7 @@ const {
   findBlock,
   findLocation,
   insertBlock,
+  moveBlockTo,
   updateRepeatCount,
   maxRepeatDepth
 } = require('../js/program.js');
@@ -440,4 +441,88 @@ test('maxRepeatDepth는 가장 깊은 분기의 깊이를 돌려준다', () => {
   ];
 
   assert.equal(maxRepeatDepth(program), 2);
+});
+
+test('moveBlockTo는 같은 분기에서 뒤로 옮길 때 인덱스를 보정한다', () => {
+  const program = [
+    { id: 'm1', type: 'move' },
+    { id: 'm2', type: 'move' },
+    { id: 'm3', type: 'move' }
+  ];
+  const next = moveBlockTo(program, 'm1', { parentId: null, branch: 'root', index: 2 });
+
+  assert.deepEqual(next.map((node) => node.id), ['m2', 'm1', 'm3']);
+});
+
+test('moveBlockTo는 같은 분기에서 앞으로 옮긴다', () => {
+  const program = [
+    { id: 'm1', type: 'move' },
+    { id: 'm2', type: 'move' },
+    { id: 'm3', type: 'move' }
+  ];
+  const next = moveBlockTo(program, 'm3', { parentId: null, branch: 'root', index: 0 });
+
+  assert.deepEqual(next.map((node) => node.id), ['m3', 'm1', 'm2']);
+  assert.deepEqual(program.map((node) => node.id), ['m1', 'm2', 'm3']);
+});
+
+test('moveBlockTo는 repeat 안으로 블록을 옮긴다', () => {
+  const program = [
+    { id: 'm1', type: 'move' },
+    {
+      id: 'r1',
+      type: 'repeat',
+      count: 2,
+      children: [{ id: 'm2', type: 'move' }]
+    }
+  ];
+  const next = moveBlockTo(program, 'm1', { parentId: 'r1', branch: 'then', index: 1 });
+
+  assert.deepEqual(next.map((node) => node.id), ['r1']);
+  assert.deepEqual(next[0].children.map((node) => node.id), ['m2', 'm1']);
+});
+
+test('moveBlockTo는 if의 else 분기로 블록을 옮긴다', () => {
+  const program = [
+    { id: 'm1', type: 'move' },
+    { id: 'i1', type: 'if', children: [], elseChildren: [] }
+  ];
+  const next = moveBlockTo(program, 'm1', { parentId: 'i1', branch: 'else', index: 0 });
+
+  assert.deepEqual(next.map((node) => node.id), ['i1']);
+  assert.deepEqual(next[0].children, []);
+  assert.deepEqual(next[0].elseChildren.map((node) => node.id), ['m1']);
+});
+
+test('moveBlockTo는 자기 하위 트리로 이동하면 원본을 그대로 돌려준다', () => {
+  const program = [
+    {
+      id: 'r1',
+      type: 'repeat',
+      count: 2,
+      children: [{ id: 'm1', type: 'move' }]
+    }
+  ];
+
+  assert.equal(
+    moveBlockTo(program, 'r1', { parentId: 'r1', branch: 'then', index: 0 }),
+    program
+  );
+  assert.equal(
+    moveBlockTo(program, 'r1', { parentId: 'm1', branch: 'root', index: 0 }),
+    program
+  );
+});
+
+test('moveBlockTo는 원본 프로그램을 바꾸지 않는다', () => {
+  const program = [
+    { id: 'm1', type: 'move' },
+    { id: 'r1', type: 'repeat', count: 2, children: [] }
+  ];
+  const next = moveBlockTo(program, 'm1', { parentId: 'r1', branch: 'then', index: 0 });
+
+  assert.equal(program.length, 2);
+  assert.equal(program[1].children.length, 0);
+  assert.equal(next[0].children[0].id, 'm1');
+  assert.notEqual(next[0], program[1]);
 });

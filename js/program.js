@@ -127,6 +127,41 @@
     return next;
   }
 
+  function subtreeHas(node, id) {
+    if (!node) return false;
+    if (node.id === id) return true;
+    const children = [
+      ...(node.children || []),
+      ...(node.elseChildren || [])
+    ];
+    return children.some((child) => subtreeHas(child, id));
+  }
+
+  function moveBlockTo(program, id, target = {}) {
+    const source = findLocation(program, id);
+    const block = findBlock(program, id);
+    if (!source || !block) return program;
+
+    const parentId = target.parentId ?? null;
+    const branch = target.branch || 'root';
+    let index = target.index ?? 0;
+
+    if (parentId !== null) {
+      const parent = findBlock(program, parentId);
+      if (!parent) return program;
+      if (subtreeHas(block, parentId)) return program;
+      const children = branch === 'else' ? parent.elseChildren : parent.children;
+      if (!Array.isArray(children)) return program;
+    }
+
+    if (source.parentId === parentId && source.branch === branch && source.index < index) {
+      index -= 1;
+    }
+
+    const without = removeBlock(program, id);
+    return insertBlock(without, block, { parentId, branch, index });
+  }
+
   function countBlocks(program) {
     return program.reduce((total, node) => {
       if (node.type === 'repeat') {
@@ -192,6 +227,7 @@
     addBlock,
     removeBlock,
     moveBlock,
+    moveBlockTo,
     countBlocks,
     findBlock,
     findLocation,

@@ -109,3 +109,93 @@ test('totalStars는 모든 레벨의 최고 별을 합산한다', () => {
   };
   assert.equal(storage.totalStars(data, levels), 5);
 });
+
+test('커스텀 레벨을 저장하고 불러온다', () => {
+  reset();
+  const store = installMockLocalStorage();
+  const levels = [
+    { id: 'c1', title: '내 미로', grid: ['S.G'], custom: true },
+    { id: 'c2', title: '두 번째 미로', grid: ['S#G'], custom: true }
+  ];
+
+  assert.equal(storage.CUSTOM_STORAGE_KEY, 'block-maze:custom:v1');
+  assert.equal(storage.saveCustomLevels(levels), true);
+  assert.deepEqual(storage.loadCustomLevels(), levels);
+  assert.ok(store.has(storage.CUSTOM_STORAGE_KEY));
+});
+
+test('upsertCustomLevel은 새 레벨을 추가하고 같은 id는 수정한다', () => {
+  reset();
+  installMockLocalStorage();
+
+  storage.upsertCustomLevel({ id: 'c1', title: '첫 미로' });
+  storage.upsertCustomLevel({ id: 'c2', title: '둘째 미로' });
+  const levels = storage.upsertCustomLevel({ id: 'c1', title: '고친 미로' });
+
+  assert.deepEqual(levels.map((level) => level.title), ['고친 미로', '둘째 미로']);
+  assert.deepEqual(
+    storage.loadCustomLevels().map((level) => level.title),
+    ['고친 미로', '둘째 미로']
+  );
+});
+
+test('deleteCustomLevel은 해당 id만 지운다', () => {
+  reset();
+  installMockLocalStorage();
+  storage.saveCustomLevels([
+    { id: 'c1', title: '첫 미로' },
+    { id: 'c2', title: '둘째 미로' }
+  ]);
+
+  const left = storage.deleteCustomLevel('c1');
+
+  assert.deepEqual(left.map((level) => level.id), ['c2']);
+  assert.deepEqual(storage.loadCustomLevels().map((level) => level.id), ['c2']);
+});
+
+test('커스텀 레벨 JSON이 깨져 있으면 빈 목록으로 복구한다', () => {
+  reset();
+  global.localStorage = {
+    getItem() {
+      return '{broken';
+    },
+    setItem() {}
+  };
+
+  assert.deepEqual(storage.loadCustomLevels(), []);
+});
+
+test('localStorage가 막히면 커스텀 레벨을 메모리에 보관한다', () => {
+  reset();
+  global.localStorage = {
+    getItem() {
+      throw new Error('blocked');
+    },
+    setItem() {
+      throw new Error('blocked');
+    }
+  };
+
+  const levels = [{ id: 'c1', title: '메모리 미로' }];
+  assert.equal(storage.saveCustomLevels(levels), false);
+  assert.deepEqual(storage.loadCustomLevels(), levels);
+});
+
+test('_resetMemory는 진행도와 커스텀 레벨 메모리를 모두 비운다', () => {
+  reset();
+  global.localStorage = {
+    getItem() {
+      throw new Error('blocked');
+    },
+    setItem() {
+      throw new Error('blocked');
+    }
+  };
+
+  storage.save({ progress: {}, settings: { speed: 1, sound: true } });
+  storage.saveCustomLevels([{ id: 'c1' }]);
+  storage._resetMemory();
+
+  assert.deepEqual(storage.loadCustomLevels(), []);
+  assert.deepEqual(storage.load().progress, {});
+});

@@ -2,8 +2,10 @@
   'use strict';
 
   const STORAGE_KEY = 'block-maze:v1';
+  const CUSTOM_STORAGE_KEY = 'block-maze:custom:v1';
 
   let memory = null;
+  let customMemory = null;
 
   function defaultData() {
     return {
@@ -81,15 +83,63 @@
 
   function _resetMemory() {
     memory = null;
+    customMemory = null;
+  }
+
+  function loadCustomLevels() {
+    try {
+      const raw = global.localStorage.getItem(CUSTOM_STORAGE_KEY);
+      if (!raw) return customMemory || [];
+
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : (customMemory || []);
+    } catch (error) {
+      return customMemory || [];
+    }
+  }
+
+  function saveCustomLevels(levels) {
+    const list = Array.isArray(levels) ? levels : [];
+    customMemory = list;
+    try {
+      global.localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify(list));
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function upsertCustomLevel(level) {
+    const levels = loadCustomLevels();
+    if (!level || typeof level !== 'object' || !level.id) return levels;
+
+    const index = levels.findIndex((item) => item && item.id === level.id);
+    const next = levels.slice();
+    if (index === -1) next.push(level);
+    else next[index] = level;
+
+    saveCustomLevels(next);
+    return next;
+  }
+
+  function deleteCustomLevel(id) {
+    const next = loadCustomLevels().filter((level) => !level || level.id !== id);
+    saveCustomLevels(next);
+    return next;
   }
 
   const api = {
     STORAGE_KEY,
+    CUSTOM_STORAGE_KEY,
     load,
     save,
     recordResult,
     isUnlocked,
     totalStars,
+    loadCustomLevels,
+    saveCustomLevels,
+    upsertCustomLevel,
+    deleteCustomLevel,
     _resetMemory
   };
 
