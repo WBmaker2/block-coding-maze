@@ -8,6 +8,7 @@
   const storage = global.BlockMaze.storage;
   const render = global.BlockMaze.render;
   const editorLib = global.BlockMaze.editor;
+  const sound = global.BlockMaze.sound;
 
   const screenEl = document.getElementById('screen');
   const starTotalEl = document.getElementById('starTotal');
@@ -44,6 +45,8 @@
   function init() {
     const storedSpeed = Number(app.data.settings.speed);
     app.speed = ALLOWED_SPEEDS.includes(storedSpeed) ? storedSpeed : 1;
+    sound.setEnabled(app.data.settings.sound !== false);
+    updateSoundToggle();
 
     document.addEventListener('click', onClick);
     document.addEventListener('keydown', onKeyDown);
@@ -418,8 +421,13 @@
     const target = event.target.closest('[data-action]');
     if (!target) return;
 
+    sound.unlock();
+
     const action = target.dataset.action;
     switch (action) {
+      case 'toggle-sound':
+        toggleSound();
+        break;
       case 'home':
         event.preventDefault();
         if (confirmLeaveEditor()) showLevelSelect();
@@ -731,6 +739,7 @@
 
     renderEditor({ activeId: null, failedId: null, editable: true });
     focusBlock(block.id);
+    sound.play('add');
     render.announce(`${blockLabel(type)} 블록을 추가했어요.`);
   }
 
@@ -805,6 +814,7 @@
     renderEditor({ activeId: null, failedId: null, editable: true });
     if (neighbor) focusBlock(neighbor.id);
     else focusSlot(app.selectedSlot);
+    sound.play('remove');
     render.announce('블록을 삭제했어요.');
   }
 
@@ -1006,6 +1016,11 @@
     app.state = frame.state;
     app.activeId = frame.command ? frame.command.id : null;
 
+    if (frame.command) {
+      if (frame.command.type === 'move') sound.play('move');
+      else if (frame.command.type === 'turnLeft' || frame.command.type === 'turnRight') sound.play('turn');
+    }
+
     const maze = document.getElementById('maze');
     if (maze) render.updateMaze(maze, app.state);
     render.updateSummary(document.getElementById('mazeSummary'), app.level, app.state);
@@ -1020,6 +1035,7 @@
     if (state.status === 'won') {
       app.activeId = null;
       app.failedId = null;
+      sound.play('win');
 
       const blocks = programLib.countBlocks(app.program);
       const stars = calcStars(blocks, app.level);
@@ -1042,6 +1058,7 @@
     }
 
     app.failedId = app.activeId;
+    sound.play('collision');
     const maze = document.getElementById('maze');
     if (maze) {
       render.updateMaze(maze, app.state);
@@ -1166,6 +1183,30 @@
     document.querySelectorAll('.palette [data-action="add-block"]').forEach((el) => {
       el.disabled = !editing;
     });
+  }
+
+  function toggleSound() {
+    const next = !sound.isEnabled();
+    sound.setEnabled(next);
+    app.data = {
+      ...app.data,
+      settings: { ...app.data.settings, sound: next }
+    };
+    storage.save(app.data);
+    updateSoundToggle();
+    if (next) sound.play('add');
+    render.announce(next ? '효과음을 켰어요.' : '효과음을 껐어요.');
+  }
+
+  function updateSoundToggle() {
+    const button = document.getElementById('soundToggle');
+    if (!button) return;
+    const enabled = sound.isEnabled();
+    button.textContent = enabled ? '🔊' : '🔇';
+    button.setAttribute('aria-pressed', String(enabled));
+    const label = enabled ? '효과음 끄기' : '효과음 켜기';
+    button.setAttribute('aria-label', label);
+    button.title = label;
   }
 
   function updateStarTotal() {
