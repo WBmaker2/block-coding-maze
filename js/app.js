@@ -100,7 +100,11 @@
 
   function startCustomLevel(level) {
     if (!level) return;
-    openLevel(level, -1);
+    // 게임 화면·별점·성공 팝업이 같은 3별 목표를 쓰도록 여기서 한 번 정한다.
+    openLevel(
+      { ...level, optimalBlocks: level.optimalBlocks ?? level.maxBlocks ?? 1 },
+      -1
+    );
     render.announce('내가 만든 미로를 시작해요.');
   }
 
@@ -643,7 +647,12 @@
       index: Number(button.dataset.index) || 0
     };
     const next = programLib.moveBlockTo(app.program, id, target);
-    if (next === app.program) return;
+    const unchanged = next === app.program
+      || JSON.stringify(next) === JSON.stringify(app.program);
+    if (unchanged) {
+      render.announce('이 위치로는 옮길 수 없어요.');
+      return;
+    }
 
     if (programLib.maxRepeatDepth(next) > MAX_REPEAT_DEPTH) {
       render.announce(REPEAT_DEPTH_MESSAGE);
