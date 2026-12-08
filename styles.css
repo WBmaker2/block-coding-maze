@@ -292,6 +292,55 @@ button:disabled {
   color: #e2e8f0;
 }
 
+/* 내가 만든 미로 카드 */
+.custom-levels {
+  margin-top: 26px;
+}
+
+.custom-levels-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+  margin-bottom: 12px;
+}
+
+.custom-levels-head h3 {
+  margin: 0;
+  font-size: 1.12rem;
+  letter-spacing: -0.02em;
+}
+
+.custom-levels-head p {
+  margin: 0;
+  color: #cbd5e1;
+  font-size: 0.82rem;
+}
+
+.level-card.custom-card {
+  min-height: 0;
+}
+
+.custom-card .level-card-title {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.custom-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  margin-top: 10px;
+}
+
+.custom-card-actions .btn {
+  flex: 1 1 auto;
+  padding: 7px 10px;
+  font-size: 0.78rem;
+}
+
 /* 업데이트 내역 모달 */
 .win-dialog.updates-dialog {
   max-width: 520px;
@@ -767,6 +816,24 @@ kbd {
   white-space: nowrap;
 }
 
+/* 드래그 앤 드롭 */
+.program-item[draggable="true"] {
+  cursor: grab;
+}
+
+.program-item.is-dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+}
+
+.program-slot.is-drop-target .slot-btn {
+  border-style: solid;
+  border-color: var(--success);
+  background: #dcfce7;
+  color: #166534;
+  box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.25);
+}
+
 /* 실행 제어 */
 .controls {
   display: flex;
@@ -964,6 +1031,276 @@ kbd {
   text-align: center;
 }
 
+/* 미로 에디터 */
+.editor-screen {
+  color: #e2e8f0;
+}
+
+.editor-topbar {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.editor-size {
+  justify-self: end;
+  margin: 0;
+  padding: 6px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #e2e8f0;
+  font-size: 0.82rem;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.editor-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 16px;
+}
+
+.editor-board-panel h3,
+.editor-meta-panel h3 {
+  margin-bottom: 4px;
+}
+
+.editor-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.tool-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: #f1e9d9;
+  color: #334155;
+  font-size: 0.82rem;
+  font-weight: 800;
+}
+
+.tool-btn span[aria-hidden] {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  font-size: 0.78rem;
+  line-height: 1;
+}
+
+.tool-btn.is-wall span {
+  background: #1e293b;
+  color: #fff;
+}
+
+.tool-btn.is-path span {
+  background: #fbf5e8;
+  color: #92400e;
+  box-shadow: inset 0 0 0 1px #d6c9ae;
+}
+
+.tool-btn.is-start span {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.tool-btn.is-goal span {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.tool-btn.is-active {
+  border-color: #b45309;
+  background: #fef3c7;
+  color: #92400e;
+  box-shadow: 0 0 0 3px rgba(251, 191, 36, 0.28);
+}
+
+.editor-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 9), minmax(0, 1fr));
+  gap: 4px;
+  width: 100%;
+  max-width: 440px;
+  padding: 6px;
+  border-radius: 14px;
+  background: #0f172a;
+}
+
+.editor-cell {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: #fbf5e8;
+  color: #0f172a;
+  font-size: clamp(0.6rem, 2.4vw, 0.85rem);
+  font-weight: 900;
+  line-height: 1;
+  transition: transform 100ms ease, filter 100ms ease;
+}
+
+.editor-cell:hover {
+  filter: brightness(0.94);
+}
+
+.editor-cell:active {
+  transform: scale(0.94);
+}
+
+.editor-cell.is-wall {
+  background: #1e293b;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+.editor-cell.is-path {
+  background: #fbf5e8;
+}
+
+.editor-cell.is-start {
+  background: #fef3c7;
+  color: #b45309;
+  box-shadow: inset 0 0 0 2px #f59e0b;
+}
+
+.editor-cell.is-goal {
+  background: #dcfce7;
+  color: #15803d;
+  box-shadow: inset 0 0 0 2px #22c55e;
+}
+
+.editor-legend {
+  margin: 10px 0 0;
+  color: #64748b;
+  font-size: 0.74rem;
+}
+
+.editor-legend span {
+  color: #b45309;
+  font-weight: 900;
+}
+
+.editor-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 12px;
+}
+
+.editor-field > label,
+.editor-field > legend {
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.editor-field input[type="text"],
+.editor-field input[type="number"],
+.editor-field select,
+.editor-field textarea {
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid #d8cdb8;
+  border-radius: 10px;
+  background: #fff;
+  color: #0f172a;
+  font-size: 0.88rem;
+}
+
+.editor-field textarea {
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.editor-field input:focus-visible,
+.editor-field select:focus-visible,
+.editor-field textarea:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 1px;
+}
+
+.editor-fields-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.editor-blocks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+
+.editor-blocks legend {
+  width: 100%;
+  margin-bottom: 2px;
+  color: #334155;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.editor-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 6px 8px;
+  border: 1px solid #d8cdb8;
+  border-radius: 999px;
+  background: #fff;
+  color: #334155;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.editor-check input {
+  accent-color: var(--accent);
+}
+
+.editor-errors {
+  margin: 0 0 12px;
+  color: var(--danger);
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.editor-errors ul {
+  margin: 0;
+  padding: 10px 12px 10px 28px;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  background: #fee2e2;
+}
+
+.editor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.editor-actions .btn {
+  flex: 1 1 auto;
+}
+
 /* 성공 모달 */
 .win-dialog {
   width: calc(100% - 32px);
@@ -1069,6 +1406,42 @@ kbd {
   pointer-events: none;
 }
 
+/* 공유·가져오기 모달 */
+.share-dialog,
+.import-dialog {
+  max-width: 520px;
+}
+
+.share-json {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid #d8cdb8;
+  border-radius: 12px;
+  background: #fffdf7;
+  color: #0f172a;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  text-align: left;
+  resize: vertical;
+}
+
+.share-json:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 1px;
+}
+
+.import-field {
+  text-align: left;
+}
+
+.import-field input[type="file"] {
+  width: 100%;
+  padding: 8px 0;
+  color: #475569;
+  font-size: 0.82rem;
+}
+
 /* 애니메이션 */
 @keyframes pulse-ring {
   0% {
@@ -1147,6 +1520,18 @@ kbd {
 
   .palette-panel {
     grid-area: palette;
+  }
+}
+
+/* 좁은 태블릿: 에디터는 한 열로 */
+@media (max-width: 900px) {
+  .editor-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tool-btn,
+  .editor-check {
+    min-height: 44px;
   }
 }
 
@@ -1254,6 +1639,52 @@ kbd {
 
   .win-stats {
     grid-template-columns: 1fr;
+  }
+
+  /* Phase 3: 에디터·커스텀 카드 터치 타깃 */
+  .editor-topbar {
+    grid-template-columns: 1fr auto;
+  }
+
+  .editor-size {
+    justify-self: end;
+  }
+
+  .level-grid.custom-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .editor-tools {
+    gap: 5px;
+  }
+
+  .tool-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 44px;
+  }
+
+  .editor-grid {
+    gap: 3px;
+    padding: 5px;
+  }
+
+  .editor-check {
+    min-height: 44px;
+  }
+
+  .editor-field input[type="text"],
+  .editor-field input[type="number"],
+  .editor-field select {
+    min-height: 44px;
+  }
+
+  .custom-card-actions .btn {
+    min-height: 44px;
+  }
+
+  .editor-actions .btn {
+    flex: 1 1 100%;
   }
 }
 
