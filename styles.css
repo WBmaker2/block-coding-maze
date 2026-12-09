@@ -338,7 +338,7 @@ button:disabled {
   white-space: nowrap;
 }
 
-.btn.ghost.updates-btn {
+.level-select-actions .btn.ghost {
   border-color: rgba(255, 255, 255, 0.25);
   color: #e2e8f0;
 }
